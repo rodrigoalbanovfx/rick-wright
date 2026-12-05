@@ -85,10 +85,13 @@ static void fm1_led_key_glow(uint32_t id, int on) { if (on) host_glow |= (uint64
 
 /* the screen: 240 x 240 RGB565, as the ST7789 gets it (gfx.c sends the bytes swapped) */
 static uint16_t fb[240 * 240];
+static uint32_t host_px, host_blits;            /* (Rick Wright 0.2) pixels and transfers sent to the panel since the last shot:
+                                                 * what a redraw costs on the SPI (12 MHz, 16 bits a pixel: 1.33 us each) */
 static void lcd_sync(void) {}
 static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 {
     uint32_t i, j;
+    host_px += w * h; host_blits++;
     for (j = y; j < y + h && j < 240u; j++)
         for (i = x; i < x + w && i < 240u; i++)
             fb[j * 240u + i] = c;
@@ -96,6 +99,7 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 {
     uint32_t i, j;
+    host_px += w * h; host_blits++;
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++)
             if (x + i < 240u && y + j < 240u) {
@@ -312,7 +316,8 @@ static void write_ppm(uint32_t t)
     char name[512];
     snprintf(name, sizeof name, "%s-%u.ppm", host_out, t);
     write_ppm_as(name);
-    printf("%6u ms  screen -> %s\n", t, name);
+    printf("%6u ms  screen -> %s  (since the last shot: %u px in %u transfers)\n", t, name, host_px, host_blits);
+    host_px = host_blits = 0;
 }
 
 static void write_wav(void)

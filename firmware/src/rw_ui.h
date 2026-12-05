@@ -1,0 +1,250 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Rodrigo Albano
+ * Rick Wright - the screen, after the design in ui/rick_wright (UI_NOTES.md, render_ui.py): black, warm cream values
+ * in the large font, muted labels, one accent per engine, the six-colour spectrum rule under the header. Only
+ * rectangles, lines, pixels and the firmware's own text (gfx.c): no bitmaps, no fills behind text.
+ *
+ *   0..51     the header: the title (FONT_L, the engine's colour), the sound's name, a tag on the right, the spectrum
+ *   52..187   four cards, 120 x 68 each: "1 LABEL", the value (FONT_L; FONT_S when it is longer than six characters),
+ *             the unit in the accent. A card is one strip of its own: a knob turned sends 8,160 pixels, not a page
+ *   188..219  the band: the engine's motif, or two lines of text (the meter, the effects' mixes, a layer's hints)
+ *   220..239  the footer: a rule and one centred line (a hint, the state, a message for 1.5 s)
+ * The browser, the save dialog and the splash draw the design's own scenes in strips of at most 120 rows through
+ * cv_oy, so a scene is written once in screen coordinates. obervave.c decides what is drawn and when; every strip is
+ * sent only when its content changed (a key per strip). All of it runs in the main loop: the audio interrupt never
+ * waits for the screen. */
+#define RW_CREAM RGB(242, 236, 228)
+#define RW_MUTED RGB(160, 160, 168)
+#define RW_RULE RGB(48, 48, 56)
+#define RW_RED RGB(240, 88, 88)
+#define RW_ORANGE RGB(252, 164, 76)
+#define RW_YELLOW RGB(244, 212, 100)
+#define RW_GREEN RGB(124, 208, 152)
+#define RW_BLUE RGB(104, 176, 236)
+#define RW_VIOLET RGB(184, 140, 228)
+static const uint16_t RW_SPECTRUM[6] = {RW_RED, RW_ORANGE, RW_YELLOW, RW_GREEN, RW_BLUE, RW_VIOLET};
+/* the engines' colours (the design's): the poly voice has the Pad's blue until the Pad engine itself exists */
+static const uint16_t RW_ENGINE_C[NENGINE] = {[ENG_CLASSIC] = RW_BLUE, [ENG_LEAD] = RW_ORANGE, [ENG_STRINGS] = RW_YELLOW};
+
+typedef struct {
+    const char *label;
+    char value[12], unit[12];
+    int32_t v, max, bip, present;               /* (v, max, bip: the bar of the sequencer's and the mixer's small knobs) */
+    int32_t plain;                              /* 1: no knob number before the label (a read-out); 2: and its value small */
+} knob_view_t;
+
+static uint32_t rw_hash(uint32_t h, const char *s)   /* FNV-1a over a string: the strips' keys */
+{
+    for (; s && *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h * 16777619u + 1u;
+}
+
+static void rw_centre(int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
+{
+    cv_text((240 - text_w(f, s)) / 2, y, f, s, c);
+}
+
+static void rw_polyline(const int16_t *xy, uint32_t n, uint16_t c)
+{
+    uint32_t i;
+    for (i = 1; i < n; i++) cv_line(xy[2u * i - 2u], xy[2u * i - 1u], xy[2u * i], xy[2u * i + 1u], c);
+}
+
+/* a ring of 36 chords (obv_tables.h's cosine, 5 degree steps) */
+static void rw_ring(int32_t cx, int32_t cy, int32_t r, uint16_t c)
+{
+    int32_t i, x0 = cx + r, y0 = cy;
+    for (i = 2; i <= 72; i += 2) {
+        int32_t x1 = cx + ((r * COS_Q8[i % 72] + 128) >> 8), y1 = cy + ((r * COS_Q8[(i + 54) % 72] + 128) >> 8);
+        cv_line(x0, y0, x1, y1, c);
+        x0 = x1; y0 = y1;
+    }
+}
+
+static void rw_header(const char *title, uint16_t tc, const char *sub, const char *tag)
+{
+    uint32_t i;
+    cv_begin(240, 52, C_BLACK);
+    cv_text(12, 2, &FONT_L, title, tc);
+    cv_text(12, 32, &FONT_S, sub, RW_CREAM);
+    if (tag && tag[0]) cv_text(228 - text_w(&FONT_S, tag), 32, &FONT_S, tag, RW_MUTED);
+    for (i = 0; i < 6u; i++) cv_rect((int32_t)i * 40, 48, 40, 2, RW_SPECTRUM[i]);
+    cv_blit(0, 0);
+}
+
+/* card i (0..3): left / right, upper / lower. The rule between the columns belongs to the right-hand cards */
+static void rw_card(uint32_t i, const knob_view_t *k, uint16_t accent)
+{
+    int32_t r = (int32_t)(i / 2u);
+    cv_begin(120, 68, C_BLACK);
+    if (i & 1u) cv_rect(0, r ? 0 : 5, 1, r ? 67 : 63, RW_RULE);   /* (the screen's rows 57..186) */
+    if (k->present) {
+        char lab[16];
+        uint32_t n = 0, j;
+        if (!k->plain) { lab[n++] = (char)('1' + i); lab[n++] = ' '; }
+        for (j = 0; k->label[j] && n < sizeof lab - 1u; j++) lab[n++] = k->label[j];
+        lab[n] = 0;
+        cv_text(12, 2, &FONT_S, lab, RW_MUTED);
+        if (k->plain != 2 && text_w(&FONT_L, k->value) <= 104) cv_text(12, 17, &FONT_L, k->value, RW_CREAM);
+        else cv_text(12, 24, &FONT_S, k->value, RW_CREAM);
+        cv_text(12, 50, &FONT_S, k->unit, accent);
+    }
+    cv_blit((i & 1u) * 120u, 52u + (uint32_t)r * 68u);
+}
+
+/* the band as text: one line where the design has its line (row 199), or two centred lines (a layer's hints) */
+static void rw_band(const char *l1, uint16_t c1, const char *l2, uint16_t c2)
+{
+    cv_begin(240, 32, C_BLACK);
+    if (l2) { rw_centre(0, &FONT_S, l1, c1); rw_centre(16, &FONT_S, l2, c2); }
+    else cv_text(12, 11, &FONT_S, l1, c1);
+    cv_blit(0, 188);
+}
+
+/* the band on the effects' pages: the three mixes, each in its effect's colour */
+static void rw_band3(const char *a, const char *b, const char *c)
+{
+    cv_begin(240, 32, C_BLACK);
+    cv_text(12, 11, &FONT_S, a, RW_ORANGE);
+    cv_text(88, 11, &FONT_S, b, RW_BLUE);
+    cv_text(164, 11, &FONT_S, c, RW_VIOLET);
+    cv_blit(0, 188);
+}
+
+/* the band as the engine's motif (screen rows 196..216): three slow waves for the strings, a filter contour for the
+ * lead, a ring between two rules for the poly voice */
+static void rw_motif(uint32_t eng, uint16_t accent)
+{
+    cv_begin(240, 32, C_BLACK);
+    cv_oy = -188;
+    if (eng == ENG_STRINGS) {
+        int32_t j, x;
+        for (j = 0; j < 3; j++) {
+            int32_t px = 0, py = 0;
+            for (x = 12; x < 229; x += 4) {     /* y = 203 + 4 sin((x - 12) / 30 + 0.8 j), in 5 degree steps */
+                int32_t deg = (x - 12) * 191 / 100 + j * 46, y = 203 + ((4 * COS_Q8[((deg + 270) / 5) % 72] + 128) >> 8);
+                if (x > 12) cv_line(px, py, x, y, j == 1 ? accent : RW_RULE);
+                px = x; py = y;
+            }
+        }
+    } else if (eng == ENG_LEAD) {
+        static const int16_t P[12] = {12, 212, 12, 196, 50, 204, 113, 204, 136, 215, 227, 215};
+        rw_polyline(P, 6, accent);
+    } else {
+        rw_ring(120, 204, 7, accent);
+        rw_ring(120, 204, 13, RW_RULE);
+        cv_line(12, 204, 95, 204, RW_RULE);
+        cv_line(145, 204, 227, 204, RW_RULE);
+    }
+    cv_oy = 0;
+    cv_blit(0, 188);
+}
+
+static void rw_footer(const char *s, uint16_t c)
+{
+    cv_begin(240, 20, C_BLACK);
+    cv_rect(12, 0, 216, 1, RW_RULE);
+    rw_centre(3, &FONT_S, s, c);
+    cv_blit(0, 220);
+}
+
+/* a scene written in screen coordinates, sent as strips of rows y0 .. y0 + h - 1 (h <= 120) */
+#define RW_STRIP(y0, h, scene) do { cv_begin(240, (h), C_BLACK); cv_oy = -(int32_t)(y0); scene; cv_oy = 0; cv_blit(0, (y0)); } while (0)
+
+/* ---- the splash: the name, a prism with its beam and spectrum, a ringed moon, a few stars. Our own line art */
+static void rw_splash_scene(void)
+{
+    static const int16_t BEAM[6] = {91, 123, 118, 132, 137, 131}, PRISM[8] = {111, 84, 76, 158, 151, 158, 111, 84};
+    static const uint8_t STAR[6][2] = {{27, 87}, {55, 105}, {166, 76}, {181, 164}, {39, 160}, {226, 197}};
+    int32_t i, dy;
+    rw_centre(6, &FONT_S, "FM-1 / OPEN FIRMWARE", RW_MUTED);
+    rw_centre(30, &FONT_L, APP_NAME, RW_CREAM);
+    for (i = 122; i < 125; i++) cv_line(0, i, 91, i, RW_CREAM);
+    rw_polyline(BEAM, 3, RW_CREAM);
+    for (i = 5; i >= 0; i--)
+        for (dy = 0; dy < 3; dy++) cv_line(132, 129 + dy, 239, 106 + i * 14 + dy, RW_SPECTRUM[i]);
+    rw_polyline(PRISM, 4, RW_CREAM);
+    cv_line(111, 91, 84, 151, RW_RULE);
+    rw_ring(202, 79, 10, RW_MUTED);
+    rw_ring(202, 79, 13, RW_RULE);
+    for (i = 0; i < 6; i++) cv_pset(STAR[i][0], STAR[i][1], RW_MUTED);
+    rw_centre(183, &FONT_S, "A KEYBOARD TRIBUTE", RW_CREAM);
+    rw_centre(202, &FONT_S, "FIRMWARE " APP_VER " / GPL-3.0", RW_MUTED);
+    cv_line(12, 220, 227, 220, RW_RULE);
+    rw_centre(223, &FONT_S, "BUILT ON OBERVAVE", RW_MUTED);
+}
+
+static void rw_splash(void)
+{
+    uint32_t t0 = fm1_ms;
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    RW_STRIP(0, 120, rw_splash_scene());
+    RW_STRIP(120, 120, rw_splash_scene());
+    while (fm1_ms - t0 < 2400u) platform_poll();     /* it stands for a while: 2.4 s from power-on */
+}
+
+/* ---- the browser's body (rows 52..219): the pending slot large, its engine, its two neighbours, the rail */
+typedef struct {
+    char num[4], name[PATCH_NAME + 2];
+    const char *engine, *state;                 /* state: PREVIEW, or LOADED when it is the sound that plays */
+    char prev[PATCH_NAME + 6], next[PATCH_NAME + 6];
+    uint16_t accent;
+    uint32_t pos, count;                        /* the slot's place in its bank, the bank's size: the rail */
+} rw_browser_t;
+static void rw_browser_scene(const rw_browser_t *b)
+{
+    cv_text(12, 60, &FONT_L, b->num, b->accent);
+    cv_text(80, 62, &FONT_S, b->engine, b->accent);
+    cv_text(80, 82, &FONT_S, b->state, RW_MUTED);
+    cv_text(12, 102, &FONT_L, b->name, RW_CREAM);
+    cv_line(12, 141, 227, 141, b->accent);
+    cv_text(12, 150, &FONT_S, b->prev, RW_MUTED);
+    cv_text(12, 174, &FONT_S, b->next, RW_MUTED);
+    cv_text(12, 199, &FONT_S, "PRESETS: SCROLL", RW_CREAM);
+    cv_line(231, 61, 231, 192, RW_RULE);
+    cv_rect(230, 61 + (int32_t)(b->count > 1u ? b->pos * 119u / (b->count - 1u) : 0u), 3, 12, b->accent);
+}
+static void rw_browser(const rw_browser_t *b)
+{
+    RW_STRIP(52, 96, rw_browser_scene(b));
+    app_idle();                                 /* (the keys and MIDI between the two strips) */
+    RW_STRIP(148, 72, rw_browser_scene(b));
+}
+
+/* ---- the save dialog's body: the destination, the name; the field in focus has a rule under it */
+typedef struct {
+    char dest[4], name[PATCH_NAME + 1];
+    const char *bank, *there, *hint;            /* the destination's bank, what is in that slot now, the line of help */
+    uint32_t field, cursor;                     /* 0: the destination, 1: the name, at this character */
+} rw_save_t;
+static void rw_save_scene(const rw_save_t *s)
+{
+    char l[32];
+    uint32_t n = 0, i;
+    static const char D[] = "DESTINATION / ";
+    for (i = 0; D[i]; i++) l[n++] = D[i];
+    for (i = 0; s->bank[i] && n < sizeof l - 1u; i++) l[n++] = s->bank[i];
+    l[n] = 0;
+    cv_text(12, 59, &FONT_S, l, RW_MUTED);
+    cv_text(12, 79, &FONT_L, s->dest, RW_CREAM);
+    cv_text(76, 88, &FONT_S, s->there, RW_MUTED);
+    cv_text(12, 120, &FONT_S, "NAME", RW_MUTED);
+    cv_text(12, 140, &FONT_L, s->name, RW_CREAM);
+    if (!s->field) cv_line(12, 112, 59, 112, RW_YELLOW);
+    else {                                      /* (the font is proportional: the rule sits under the character itself) */
+        char pre[PATCH_NAME + 1], ch[2] = {s->name[s->cursor], 0};
+        int32_t x0, w;
+        for (i = 0; i < s->cursor; i++) pre[i] = s->name[i];
+        pre[i] = 0;
+        x0 = 12 + text_w(&FONT_L, pre); w = text_w(&FONT_L, ch);
+        cv_line(x0, 174, x0 + (w > 3 ? w - 2 : 8), 174, RW_YELLOW);
+    }
+    cv_text(12, 182, &FONT_S, s->hint, RW_MUTED);
+    cv_text(12, 201, &FONT_S, "SAVE AGAIN TO CONFIRM", RW_YELLOW);
+}
+static void rw_save(const rw_save_t *s)
+{
+    RW_STRIP(52, 84, rw_save_scene(s));
+    app_idle();
+    RW_STRIP(136, 84, rw_save_scene(s));
+}

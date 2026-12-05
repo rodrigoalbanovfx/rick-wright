@@ -30,8 +30,8 @@ enum {
 #if NPARAM + PATCH_NAME > PATCH_BYTES
 #error "the patch outgrew PATCH_BYTES"
 #endif
-#define NPROG 99u                               /* 1-64 factory sounds, 65-99 INIT; the user's saves over them */
-#define NFACT 64u
+#define NPROG 99u                               /* (Rick Wright 0.2) 1-48 the factory's two banks, 49-99 the user's (INIT until saved) */
+#define NFACT 48u
 
 enum { K_NUM, K_BIP, K_ONOFF, K_WAVE, K_FTYPE, K_MODE, K_LSHAPE, K_LPHASE, K_TO, K_ARP, K_DIV, K_SEMI, K_MS, K_HZ,
        K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV, K_ENGINE };
@@ -114,12 +114,12 @@ static const pdef_t PDEF[NPARAM] = {
     [P_CHO_DEPTH] = {"DEPTH", 127, 50, K_NUM, 0},
     [P_CHO_MIX] = {"MIX", 127, 0, K_NUM, 0},
     [P_DLY_TIME] = {"TIME", NDDIV - 1, DD_8D, K_DDIV, 0},
-    [P_DLY_FB] = {"FEEDBK", 127, 50, K_NUM, 0},
+    [P_DLY_FB] = {"FEEDBACK", 127, 50, K_NUM, 0},
     [P_DLY_TONE] = {"TONE", 127, 70, K_NUM, 0},
     [P_DLY_MIX] = {"MIX", 127, 0, K_NUM, 0},
     [P_REV_SIZE] = {"SIZE", 127, 80, K_NUM, 0},
-    [P_REV_DAMP] = {"DAMP", 127, 60, K_NUM, 0},
-    [P_REV_PRE] = {"PRE-DLY", 127, 20, K_NUM, 0},
+    [P_REV_DAMP] = {"DAMPING", 127, 60, K_NUM, 0},
+    [P_REV_PRE] = {"PREDELAY", 127, 20, K_NUM, 0},
     [P_REV_MIX] = {"MIX", 127, 0, K_NUM, 0},
 };
 
@@ -130,7 +130,7 @@ static const xdef_t ENG_X[NENGINE][3] = {
     [ENG_CLASSIC] = {{"-", 0}, {"-", 0}, {"-", 0}},
     [ENG_LEAD] = {{"OSC 3", 100}, {"O3 TUNE", 24}, {"FEEDBK", 0}},      /* the third oscillator an octave below, its
                                                  * detune (0 .. +25 cents), the output fed back into the mixer */
-    [ENG_STRINGS] = {{"8 FT", 110}, {"4 FT", 90}, {"ENSEMBL", 127}},    /* the two registers, the ensemble (0 = dry) */
+    [ENG_STRINGS] = {{"8 FT", 110}, {"4 FT", 90}, {"ENSEMBLE", 127}},    /* the two registers, the ensemble (0 = dry) */
 };
 static inline uint32_t patch_engine(const uint8_t *pv) { return pv[P_ENGINE] < NENGINE ? pv[P_ENGINE] : (uint32_t)ENG_CLASSIC; }
 static inline const char *param_label(const uint8_t *pv, uint32_t p)   /* the knob's label for this sound */
@@ -157,10 +157,11 @@ static const uint8_t DDIV_NUM[NDDIV] = {1, 1, 1, 3, 1, 3, 2}, DDIV_DEN[NDDIV] = 
 /* the pages: four knobs each (-1 = no knob) */
 typedef struct { const char *title; int8_t p[4]; } page_t;
 enum { PG_PERFORM, PG_ENGINE, PG_OSC1, PG_OSC2, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_FENV, PG_AENV, PG_LFO, PG_LFODEST,
-       PG_LFO2, PG_ARP, PG_CHORUS, PG_DELAY, PG_REVERB, PG_DRIVE, PG_OUTPUT, PG_GLOBAL, PG_SCALE,   /* (3.6: SCALE after GLOBAL) (3.3, as native 3.2) VOICE under EDIT, after OSC 2 */
-       PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
+       PG_LFO2, PG_ARP, PG_DELAY, PG_REVERB, PG_CHORUS, PG_DRIVE, PG_OUTPUT, PG_GLOBAL, PG_CLOCK, PG_SCALE,   /* (3.6: SCALE after GLOBAL) (3.3, as native 3.2) VOICE under EDIT, after OSC 2 */
+       PG_MIXER, PG_SEQ, PG_BROWSER, PG_SAVE, NPAGE };   /* (Rick Wright 0.2) EFFECTS in the design's order; CLOCK; the browser, the save dialog */
+                    /* the mixer (VIBE), the sequencer's step view: drawn by hand */
 static const page_t PAGE[NPAGE] = {
-    [PG_PERFORM] = {"PERFORM", {P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}},   /* (ALGORITHM picks the track now, as sloopDX) */
+    [PG_PERFORM] = {"PERFORM", {-1, -1, -1, -1}},   /* (Rick Wright 0.2) the play page: four knobs per engine, obervave.c PERF */   /* (ALGORITHM picks the track now, as sloopDX) */
     [PG_ENGINE] = {"ENGINE", {P_ENGINE, P_X1, P_X2, P_X3}},   /* (Rick Wright) EDIT's first page */
     [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
     [PG_OSC2] = {"OSC 2", {P_O2_WAVE, P_O2_PW, P_O2_LVL, P_O2_SEMI}},
@@ -176,9 +177,12 @@ static const page_t PAGE[NPAGE] = {
     [PG_OUTPUT] = {"OUTPUT", {P_VINTAGE, P_SPREAD, P_BEND, P_VOLUME}},
     [PG_ARP] = {"ARP", {P_ARP_MODE, P_ARP_DIV, P_ARP_OCT, P_ARP_GATE}},
     [PG_CHORUS] = {"CHORUS", {P_CHO_RATE, P_CHO_DEPTH, P_CHO_MIX, -1}},
-    [PG_DELAY] = {"DELAY", {P_DLY_TIME, P_DLY_FB, P_DLY_TONE, P_DLY_MIX}},
+    [PG_DELAY] = {"ECHO", {P_DLY_TIME, P_DLY_FB, P_DLY_TONE, P_DLY_MIX}},
     [PG_REVERB] = {"REVERB", {P_REV_SIZE, P_REV_DAMP, P_REV_PRE, P_REV_MIX}},
     [PG_DRIVE] = {"DRIVE", {-1, -1, -1, -1}},   /* (VIBE) the drive send: TYPE, DRIVE, TONE, MIX – the settings', drawn by hand */
+    [PG_CLOCK] = {"CLOCK", {-1, -1, -1, -1}},   /* (Rick Wright 0.2) tempo, click, sync: they left GLOBAL to the design's four cards */
+    [PG_BROWSER] = {"PRESETS", {-1, -1, -1, -1}},
+    [PG_SAVE] = {"SAVE", {-1, -1, -1, -1}},
     [PG_GLOBAL] = {"GLOBAL", {-1, -1, -1, -1}},   /* tempo, MIDI channel, tune, CPU: globals, drawn by hand */
     [PG_SCALE] = {"SCALE", {-1, -1, -1, -1}},   /* (3.6) KEY, SCALE, CHORD, TUNING: the settings', obv_scale.h */
     [PG_MIXER] = {"MIXER", {-1, -1, -1, -1}},   /* level, pan, send per track (VIBE): drawn by hand */

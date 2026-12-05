@@ -73,7 +73,7 @@ static void link_control(void)                  /* the main loop while CONTROL: 
         uint32_t both = (fm1_in.buttons >> BTN_OCT_DOWN & 1u) && (fm1_in.buttons >> BTN_OCT_UP & 1u);
         if (both && !lk_exit_t) lk_exit_t = fm1_ms | 1u;
         if (!both) lk_exit_t = 0;
-        if (both && fm1_ms - lk_exit_t > 1000u) { link_set(1); keys_prev = fm1_in.notes; lcd_fill(0, 0, 240, 240, C_PANEL); dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; return; }
+        if (both && fm1_ms - lk_exit_t > 1000u) { link_set(1); keys_prev = fm1_in.notes; lcd_fill(0, 0, 240, 240, C_PANEL); dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; ui_fresh = 1; return; }
         if (!both && !(fm1_in.buttons >> BTN_SAVE & 1u)) {
             if (b & (1u << BTN_OCT_DOWN) && set.oct > -2) { set.oct--; set_dirty = 1; set_t = fm1_ms; lk_drawn = 0; }
             if (b & (1u << BTN_OCT_UP) && set.oct < 2) { set.oct++; set_dirty = 1; set_t = fm1_ms; lk_drawn = 0; }
