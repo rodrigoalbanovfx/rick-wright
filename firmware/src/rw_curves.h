@@ -459,7 +459,7 @@ static void cu_drums(const uint8_t *pv, uint32_t drum, uint16_t c)
     }
 }
 
-/* ---- what each page shows. pv: the sound; fx: the song's effect parameters (live.v); dv: the drive send's TYPE,
+/* ---- what each page shows. pv: the sound; fx: its effect parameters (0.5.2: the sound's own); dv: the drive send's TYPE,
  * DRIVE (the settings'); quarter_ms: a quarter note now */
 typedef struct { const uint8_t *pv, *fx; uint32_t eng, quarter_ms, dv_type, dv_amt, drum; } rw_curves_t;
 

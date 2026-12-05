@@ -829,10 +829,25 @@ static inline __attribute__((always_inline)) int32_t trk_sat(int32_t x)
     return x < 0 ? -a : a;
 }
 
+static volatile uint32_t ctl_fx_trk;            /* (0.5.2) the track whose program shapes the effects (the panel's) */
+static uint16_t fx_r[NPART][3];                 /* each track's own MIX against the returns' level, Q8 */
 static void engine_audio(int32_t *out, uint32_t n)
 {
     uint32_t b, v, i, p, used = 0;
-    fx_block(&live, tempo_quarter());           /* (the delay: not each beat's phase correction, its tape slew would wobble) */
+    /* (Rick Wright 0.5.2) The effects are each program's own, and there is one chain. Its returns stand at the largest
+     * MIX among the four tracks' programs and every track is sent in by its own MIX against that (a track at the
+     * largest: as it was, to the bit); the echo's time, feedback and tone, the reverb's size, damping and pre-delay
+     * and the chorus's rate and depth are those of the track the panel is on (ctl_fx_trk) */
+    {
+        static const uint8_t MP[3] = {P_CHO_MIX, P_DLY_MIX, P_REV_MIX};
+        uint8_t mx[3];
+        for (i = 0; i < 3u; i++) {
+            mx[i] = 0;
+            for (p = 0; p < NPART; p++) if (live_p[p].v[MP[i]] > mx[i]) mx[i] = live_p[p].v[MP[i]];
+            for (p = 0; p < NPART; p++) fx_r[p][i] = (uint16_t)(live_p[p].v[MP[i]] == mx[i] ? 256u : (uint32_t)live_p[p].v[MP[i]] * 256u / mx[i]);
+        }
+        fx_block(&live_p[ctl_fx_trk % NPART], mx, tempo_quarter());   /* (the delay: not each beat's phase correction, its tape slew would wobble) */
+    }
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (p = 0; p < NPART; p++)
         for (i = 0; i < 2u * n; i++) bus[p][i] = 0;
@@ -871,6 +886,9 @@ static void engine_audio(int32_t *out, uint32_t n)
         gr = PAN_Q12[pos] * 4096 / 2896;
         gl = gl > 4096 ? 4096 : gl; gr = gr > 4096 ? 4096 : gr;
         sc = ctl_mix_cho[p]; sd = ctl_mix_dly[p]; sr = ctl_mix_rev[p]; sv = ctl_mix_drv[p];
+        if (fx_r[p][0] != 256u) sc = (sc * fx_r[p][0]) >> 8;   /* (0.5.2) the program's own MIX */
+        if (fx_r[p][1] != 256u) sd = (sd * fx_r[p][1]) >> 8;
+        if (fx_r[p][2] != 256u) sr = (sr * fx_r[p][2]) >> 8;
         {
         int32_t g = g0 << 8, dg = ((mix_g[p] - g0) << 8) / (int32_t)n;   /* (the level glides over the half, Q8) */
         int32_t bq = b0 << 8, db = ((mix_b[p] - b0) << 8) / (int32_t)n;   /* (and VOLUME's boost with it) */

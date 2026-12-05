@@ -2,12 +2,40 @@
 
 ## Rick Wright 0.5.2 – 2026-12-05
 
-One ornament on the screen; the audio is 0.5.1's bit for bit.
+The effects belong to the program; the preset browser's page redrawn. A factory program played on track A sounds bit
+for bit as in 0.5.1.
 
-- **The preset browser has a prism** in its empty corner (right of the number and the engine, above the name): a
-  beam, the prism, the rainbow. It follows the level of the preview as the play page's does, a bright stretch runs
-  along the beam and the rays flicker. It covers nothing: no text reaches that corner. One strip of 3,696 pixels
-  (4.9 ms of SPI), at a change of level, five times a second with sound, every 0.6 s in silence; main loop only.
+- **The effects are the program's.** Until now the chorus, echo and reverb were the song's (OberVave's design): one
+  set of values kept in the settings, edited through track A's sound, with tracks B-D not sent into them at all - so
+  on B, C or D the FX pages moved numbers and nothing was heard. Now:
+  - every program has its own echo, reverb and chorus values (they were already bytes of the stored sound: no more
+    RAM or flash). The FX pages edit the sound of the track the panel is on and are heard on it at once; the edit
+    mark (*) shows; SAVE stores them with the sound, in the user's bank only; loading the program again brings its
+    stored effects back, so an edit that was not saved is gone, as for every other knob.
+  - the factory's programs all carry the echo (dotted eighth, MIX 24 %) and plate (MIX 30 %) they have been heard
+    and balanced with since 0.2, so nothing changes on track A. No program was given a different effect.
+  - there is still one chain. Its returns stand at the largest MIX among the four tracks' programs and each track
+    is sent in by its own MIX; the echo's time, feedback and tone, the reverb's size, damping and pre-delay and the
+    chorus's rate and depth are those of the track the panel is on.
+  - the mixer's sends of tracks B-D open once (127) at the first start of 0.5.2: **programs on B-D now sound with
+    their effects, as on A** (they were dry). The mixer's SEND rows still scale each track.
+  - the DRIVE page (GLO): a track that is not sent into the drive hears nothing of it, so turning a knob there opens
+    the track's drive send ("TRACK B: DRIVE SEND ON"; the mixer's SEND DRIVE row closes it). The drive is still the
+    song's, not the program's.
+  - a start that changed the settings itself (this, or 0.5's move of sounds out of 49-58) now saves them.
+- **The preset browser's page**: PRESETS small in the header (a bank just chosen with SELECT still shows large for a
+  second); the engine and PREVIEW / LOADED on one line beside the number; the hints on one line at the bottom
+  (`PRESETS:SCROLL  SEL:LOAD  SELECT:BANK`, three-quarter font; messages such as TRACK B take that line); and in the
+  centre, under the name, the page's ornament: a beam from the left edge into a prism and the spectrum fanned out
+  to the rail. It follows the level of the preview (silence: grey beam, a dim stub), a bright stretch runs along the
+  beam and a wave of light runs out along the fan. Two strips of its own: the beam 300 pixels (0.4 ms of SPI) every
+  60 ms; the fan 6,204 pixels (8.3 ms) at a change of level or five times a second with sound, never closer than
+  150 ms. Main loop only.
+- **The play page's header**: the beam ends where it enters the prism (the line that went on through and past it is
+  gone: right of the prism there are only the rays). In silence there is no standing stub of rays any more: when
+  the beam's bright stretch reaches the prism a short burst of small rays comes out and fades, once per round (two
+  seconds). With sound the rays grow and spread with the level, as before. The silent burst is nine sends of the
+  rays' strip (4.2 ms each) per round.
 - Identity still `FM-1_4305`; the version reads `0.5.2`. Package `rick-wright-0.5.2.fwsc`.
 
 ## Rick Wright 0.5.1 – 2026-12-05

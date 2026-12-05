@@ -12,8 +12,9 @@
  *   25-48  BANK 2 / PRISM   pads, basses, arpeggios, textures
  *   49-58  BANK 3 / BEAT    (0.5) the drum kits (DRUMS, rw_drums.h): five kits and five turns of them
  *   59-99  BANK 4 / USER    INIT until saved (49-99 until 0.4: a sound saved in 49-58 moves up at the first start)
- * The effects are the song's, not the sound's (obervave.c fx_keep): only program 1 carries effect settings, and only
- * for the very first start, when track A's sound sets them.
+ * (0.5.2) The effects are the PROGRAM's: every program has its chorus, echo and reverb settings with it. The factory's
+ * all start from one echo and plate (obv_params.h patch_from_factory: program 1's of 0.2-0.5.1, which every sound of
+ * track A was heard and balanced with); a program that wants another writes it in its list.
  *
  * (0.3) Every VOLUME here was set by measurement (ITU-R BS.1770 loudness of a phrase, the peak under program 5's):
  * the bank plays at one loudness, WELCOME's. See PHASE2B_REPORT.md; change a sound, then balance it again.

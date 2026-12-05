@@ -93,15 +93,17 @@ static void fx_init(void)
 }
 
 /* the patch's numbers, once per ISR call. quarter: frames per quarter note (the arp's clock) */
-static void fx_block(const patch_t *p, uint32_t quarter)
+/* (Rick Wright 0.5.2) mx: the three returns' levels (chorus, echo, reverb), 0..127 - the largest MIX among the four
+ * tracks' programs (obv_engine.h engine_audio); p: the program whose echo time, feedback, size .. the one chain has */
+static void fx_block(const patch_t *p, const uint8_t *mx, uint32_t quarter)
 {
     int32_t d, t;
     uint32_t div = p->v[P_DLY_TIME] % NDDIV, samples;
     d = p->v[P_CHO_RATE]; cho_inc = (uint32_t)(10 + ((d * d * 590) >> 14)) * 974u;   /* 0.1 .. 5.9 Hz */
     cho_depth_k = p->v[P_CHO_DEPTH] * 67;       /* x the triangle's +-2048 = Q16 samples: up to +-6 ms */
-    cho_mix = p->v[P_CHO_MIX];
-    dly_mix = (p->v[P_DLY_MIX] * 180) >> 7;     /* wet up to 0.7 of the dry (Q8): the sum stays in range */
-    rev_mix = (p->v[P_REV_MIX] * 180) >> 7;
+    cho_mix = mx[0];
+    dly_mix = (mx[1] * 180) >> 7;     /* wet up to 0.7 of the dry (Q8): the sum stays in range */
+    rev_mix = (mx[2] * 180) >> 7;
     dly_fb = p->v[P_DLY_FB] * 250;              /* up to 0.97 */
     t = p->v[P_DLY_TONE]; dly_tone_k = clampi(((t * t) >> 6) + 8, 8, 256);
     d = p->v[P_REV_SIZE]; rev_decay = 12000 + ((d * d * 19500) >> 14);   /* 0.37 .. 0.96: the top is a near-freeze */

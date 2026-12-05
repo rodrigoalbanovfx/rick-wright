@@ -206,7 +206,14 @@ static void patch_from_factory(patch_t *p, const factory_t *f)
 {
     const uint8_t *s = f->set;
     uint32_t i;
+    static const uint8_t HOUSE[] = {            /* (Rick Wright 0.5.2) the effects are the program's. The factory's programs
+                                                 * all start from the echo and the plate the bank was balanced with (0.2-0.5.1:
+                                                 * program 1's, heard on every sound of track A); a program may set its own */
+        P_CHO_RATE, 36, P_CHO_DEPTH, 44, P_CHO_MIX, 0, P_DLY_TIME, DD_8D, P_DLY_FB, 46, P_DLY_TONE, 58, P_DLY_MIX, 30,
+        P_REV_SIZE, 96, P_REV_DAMP, 62, P_REV_PRE, 26, P_REV_MIX, 38, 255};
+    const uint8_t *h = HOUSE;
     patch_defaults(p);
+    while (h[0] != 255u) { p->v[h[0]] = h[1]; h += 2; }
     while (s[0] != 255u) { p->v[s[0]] = s[1]; s += 2; }
     for (i = 0; i < PATCH_NAME && f->name[i]; i++) p->v[NPARAM + i] = (uint8_t)f->name[i];
 }

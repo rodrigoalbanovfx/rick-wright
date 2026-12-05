@@ -269,15 +269,14 @@ static const char TRK_L[NTRK + 1] = "ABCD";
 /* the effects are global (as a DAW's return tracks): a sound on track A brings no effects with it and takes none away,
  * so a program change, a dice or a load on A never cuts the reverb's tail. They live in track A's patch (the FX page
  * and the engine read them there) and are kept in set.fx */
-static void fx_keep(patch_t *p) { uint32_t i; if (set.fx_ok == FX_OK) for (i = 0; i < NFXP; i++) p->v[P_CHO_RATE + i] = set.fx[i]; }
-static void fx_sync(void)                       /* the effects as edited (FX page, MIDI CC) into the settings */
-{
-    uint32_t i, ch = set.fx_ok != FX_OK;
-    for (i = 0; i < NFXP; i++) if (set.fx[i] != live_p[0].v[P_CHO_RATE + i]) { set.fx[i] = live_p[0].v[P_CHO_RATE + i]; ch = 1; }
-    if (ch) { set.fx_ok = FX_OK; set_dirty = 1; set_t = fm1_ms; }
-}
-static int is_a_only(uint32_t p) { return p >= P_CHO_RATE && p <= P_REV_MIX; }   /* (the effects: one chain; each sound has its arp) */
-static patch_t *ed_patch(uint32_t p) { return is_a_only(p) ? &live_p[0] : &live_p[seq_trk % NTRK]; }
+/* (Rick Wright 0.5.2) No longer: the effects are the PROGRAM's. Its chorus, echo and reverb settings are parameters
+ * as the others - the FX pages edit the sound of the track the panel is on, they are heard at once on that track, the
+ * edit mark shows, SAVE stores them with the sound (in the user's bank only), and loading the program again brings
+ * its stored effects back. The one chain is shared as obv_engine.h engine_audio says. set.fx is not read any more
+ * (the field stays for the stored layout); set.fx_ok == FXP_OK marks settings that know this. */
+#define FXP_OK 0xA5u
+static int is_fx(uint32_t p) { return p >= P_CHO_RATE && p <= P_REV_MIX; }   /* (not recorded into the knob lanes: one chain) */
+static patch_t *ed_patch(uint32_t p) { (void)p; return &live_p[seq_trk % NTRK]; }
 static uint32_t ed_prog(void) { return trk_prog[seq_trk % NTRK]; }
 static uint32_t ed_edited(void) { return trk_edited[seq_trk % NTRK]; }
 
@@ -286,7 +285,6 @@ static void trk_load(uint32_t t, uint32_t n)    /* track t: program n */
     patch_t p;
     t %= NTRK; n %= NPROG;
     prog_get(n, &p);
-    if (!t) fx_keep(&p);                        /* (track A: the effects stay) */
     live_p[t] = p;
     trk_prog[t] = n;
     trk_edited[t] = 0;
@@ -354,7 +352,6 @@ static void mx_to_set(const mixset_t *m)        /* into the settings and the eng
     for (t = 0; t < NTRK; t++) { set.mix_lvl[t] = m->lvl[t]; set.mix_cho[t] = m->cho[t]; set.mix_dly[t] = m->dly[t]; set.mix_rev[t] = m->rev[t]; set.mix_drv[t] = m->drv[t]; set.mix_pan[t] = m->pan[t]; }
     set.mix_mute = m->mute; set.mix_solo = m->solo;
     for (i = 0; i < NFXP; i++) set.fx[i] = m->fx[i];
-    set.fx_ok = FX_OK;
     set.dv_type = m->dv_type; set.dv_amt = m->dv_amt; set.dv_tone = m->dv_tone; set.dv_mix = m->dv_mix;
     set.m_vol = m->m_vol; set.m_dj = m->m_dj; set.m_drive = m->m_drive; set.m_comp = m->m_comp;
     mix_apply();
@@ -392,7 +389,7 @@ static void snd_target(uint32_t n, patch_t *out)   /* pattern n's four sounds (i
     const psnd_t *s = &psnd[n % NPAT];
     uint32_t t, i;
     for (t = 0; t < NTRK; t++) out[t] = s->magic == PSN2_MAGIC ? s->p[t] : live_p[t];
-    for (i = 0; i < NFXP; i++) out[0].v[P_CHO_RATE + i] = s->magic == PSN2_MAGIC ? s->mx.fx[i] : set.fx[i];
+    (void)i;                                    /* (0.5.2: each sound has its effects with it) */
 }
 static void snd_meta(uint32_t n)                /* pattern n's program numbers and edit marks, its mixer, effects, master */
 {
@@ -691,7 +688,7 @@ static void auto_rec(uint32_t p)
 {
     static char m[32];
     uint32_t t = seq_trk % NTRK, l, f = NLANE, len = pat.trk[t].len;
-    if (rec != REC_ON || !ctl_seq_run || !len || !(ctl_trk_on >> t & 1u) || is_a_only(p) || p >= NPARAM) return;
+    if (rec != REC_ON || !ctl_seq_run || !len || !(ctl_trk_on >> t & 1u) || is_fx(p) || p >= NPARAM) return;
     for (l = 0; l < NLANE; l++) { if (pat.lane[t][l].param == p) break; if (f == NLANE && pat.lane[t][l].param == AUTO_NONE) f = l; }
     if (l == NLANE) {
         if (f == NLANE) { m[0] = 0; scat(m, "TRACK "); m[6] = TRK_L[t]; m[7] = 0; scat(m, ": 4 KNOBS RECORDED"); say(m); return; }
@@ -757,6 +754,8 @@ static void randomize(void)
     uint32_t i, r;
     patch_t *d = &live_p[seq_trk % NTRK];
     uint8_t eng[4] = {d->v[P_ENGINE], d->v[P_X1], d->v[P_X2], d->v[P_X3]};   /* (Rick Wright) the dice keep the engine */
+    uint8_t fxs[NFXP];                          /* (0.5.2) and the sound's effects */
+    for (i = 0; i < NFXP; i++) fxs[i] = d->v[P_CHO_RATE + i];
     for (i = 0; i < NPARAM; i++) d->v[i] = PDEF[i].def;
     d->v[P_ENGINE] = eng[0]; d->v[P_X1] = eng[1]; d->v[P_X2] = eng[2]; d->v[P_X3] = eng[3];
     d->v[P_O1_WAVE] = (uint8_t)rn(1, 3);
@@ -800,7 +799,7 @@ static void randomize(void)
     d->v[P_REV_SIZE] = (uint8_t)rn(40, 127);
     d->v[P_REV_MIX] = (uint8_t)(rn(0, 3) ? rn(15, 60) : 0);
     trk_edited[seq_trk % NTRK] = 1;
-    if (d == &live_p[0]) fx_keep(d);            /* (the dice leave the effects alone)*/
+    for (i = 0; i < NFXP; i++) d->v[P_CHO_RATE + i] = fxs[i];   /* (the dice leave the effects alone) */
 }
 
 /* ---- the screen (obv_ui.h draws; this decides what and when) */
@@ -921,9 +920,10 @@ static void layer_knob(knob_view_t *k, uint32_t i)
     } else if (layer == L_FX) {
         uint32_t p2 = (uint32_t)FXP[i];
         static const char *const FXL[4] = {"CHORUS", "ECHO", "REVERB", "ECHO TIME"};
-        k->present = 1; k->label = FXL[i]; k->v = live.v[p2]; k->max = PDEF[p2].max;   /* (the effects: A's) */
-        if (p2 == P_DLY_TIME) param_value(k->value, p2, live.v[p2]);
-        else { fmt_u(k->value, (live.v[p2] * 100u + 63u) / 127u); scat(k->value, "%"); }
+        const uint8_t *fv = ed_patch(p2)->v;    /* (0.5.2: the sound's own) */
+        k->present = 1; k->label = FXL[i]; k->v = fv[p2]; k->max = PDEF[p2].max;
+        if (p2 == P_DLY_TIME) param_value(k->value, p2, fv[p2]);
+        else { fmt_u(k->value, (fv[p2] * 100u + 63u) / 127u); scat(k->value, "%"); }
     }
 }
 
@@ -1110,7 +1110,7 @@ static void save_do(void)
     if (!t) set.prog = (uint8_t)sv_slot;
     set_dirty = 1;
     for (u = 0; u < NTRK; u++)                  /* (another track on the same program, unchanged: it hears it too) */
-        if (u != t && trk_prog[u] == sv_slot && !trk_edited[u]) { live_p[u] = sp; if (!u) fx_keep(&live_p[0]); }
+        if (u != t && trk_prog[u] == sv_slot && !trk_edited[u]) { live_p[u] = sp; }
     msg[0] = 0; scat(msg, "SAVED IN "); fmt_n3(msg + slen(msg), sv_slot + 1u);
     say(msg);
 }
@@ -1267,9 +1267,10 @@ static void draw_main(void)
         pr_lvl = l > pr_lvl ? l : keep < pr_lvl ? pr_lvl - 1u : pr_lvl;
     }
     h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
-    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : -1, pr_ph); k_rule = 1; k_prism = pr_on ? pr_lvl + 1u : 0u; t_fan = fm1_ms; }
-    else if (pr_on && (k_prism != pr_lvl + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a new level, or their flicker */
-        k_prism = pr_lvl + 1u; t_fan = fm1_ms; rw_prism_fan((int32_t)pr_lvl, pr_ph);
+    i = pr_lvl ? pr_lvl + 16u : rw_burst(pr_ph);   /* (0.5.2) what the rays show: the level, or in silence the burst's step */
+    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER && !br_bank_t ? -2 : -1, pr_ph); k_rule = 1; k_prism = pr_on ? i + 1u : 0u; t_fan = fm1_ms; }
+    else if (pr_on && (k_prism != i + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a new level, or their flicker; (0.5.2) the burst */
+        k_prism = i + 1u; t_fan = fm1_ms; rw_prism_fan((int32_t)pr_lvl, pr_ph);
     }
     else if (pr_on && fm1_ms - t_beam >= 50u) {   /* (0.5) the beam's bright stretch a step on (never in the pass that sent the fan) */
         t_beam = fm1_ms; pr_ph++; rw_prism_beam(title, tc, (int32_t)pr_lvl, pr_ph);
@@ -1409,9 +1410,10 @@ static void draw_main(void)
         h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next)) | 1u;
         b.plvl = (int32_t)pr_lvl; b.pph = pr_ph;
         if (h != k_body) { k_body = h; rw_browser(&b); k_prism = pr_lvl + 1u; t_fan = fm1_ms; }
-        else if (!sent && (k_prism != pr_lvl + 1u || fm1_ms - t_fan >= (pr_lvl ? 200u : 600u))) {   /* (0.5.2) the ornament alone */
-            k_prism = pr_lvl + 1u; t_fan = fm1_ms; pr_ph++; rw_bprism((int32_t)pr_lvl, pr_ph);
+        else if (!sent && fm1_ms - t_fan >= 150u && (k_prism != pr_lvl + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5.2) the fan: a new level, its wave */
+            k_prism = pr_lvl + 1u; t_fan = fm1_ms; rw_bo_fan_strip((int32_t)pr_lvl, pr_ph);
         }
+        else if (!sent && fm1_ms - t_beam >= 50u) { t_beam = fm1_ms; pr_ph++; rw_bo_beam_strip((int32_t)pr_lvl, pr_ph); }   /* the beam's stretch */
     } else {
         rw_save_t s;
         patch_t q;
@@ -1451,7 +1453,7 @@ static void draw_main(void)
         } else if (rw_curves_has(page)) {       /* (0.4) the sound's own curves; the effects' pages keep their three mixes
                                                  * in sight at the right of theirs */
             rw_curves_t q;
-            q.pv = pv; q.fx = live.v; q.eng = eng;
+            q.pv = pv; q.fx = pv; q.eng = eng;
             q.quarter_ms = ctl_ext_quarter ? ctl_ext_quarter * 1000u / FS : 60000u / (set.tempo ? set.tempo : 120u);
             q.dv_type = set.dv_type; q.dv_amt = set.dv_amt; q.drum = dr_ui_last[t];
             h = (rw_curves_key(page, &q) * 31u + accent) | 1u;
@@ -1473,7 +1475,7 @@ static void draw_main(void)
         uint16_t fc = RW_MUTED;
         f[0] = 0;
         if (toasting) { scat(f, toast); fc = RW_ORANGE; }
-        else if (body == BODY_BROWSER) scat(f, "SEL: LOAD   " NM_SELECT ": BANK");
+        else if (body == BODY_BROWSER) scat(f, "PRESETS:SCROLL  SEL:LOAD  " NM_SELECT ":BANK");
         else if (body == BODY_SAVE) scat(f, NM_SAVE ": STORE   " NM_HOME ": CANCEL");
         else {
             if (hold >> t & 1u) scat(f, "HOLD  ");
@@ -1494,7 +1496,7 @@ static void draw_main(void)
             else scat(f, NM_EDIT ": NEXT   " NM_HOME ": PLAY");
         }
         h = rw_hash(fc, f) | 1u;
-        if (h != k_foot) { k_foot = h; rw_footer(f, fc); }
+        if (h != k_foot) { k_foot = h; if (body == BODY_BROWSER && !toasting) rw_footer_small(f, fc); else rw_footer(f, fc); }
     }
 }
 
@@ -1898,7 +1900,7 @@ static void mem_do(void)
         trk_prog[t] = p; trk_edited[t] = 0; set.tprog[t] = (uint8_t)p; if (!t) set.prog = (uint8_t)p;
         set_dirty = 1;
         for (u = 0; u < NTRK; u++)              /* (another track on the same program, unchanged: it hears it too) */
-            if (u != t && trk_prog[u] == p && !trk_edited[u]) { live_p[u] = sp; if (!u) fx_keep(&live_p[0]); }
+            if (u != t && trk_prog[u] == p && !trk_edited[u]) { live_p[u] = sp; }
         msg[0] = 0; scat(msg, "SOUND IN PROGRAM "); fmt_u(msg + slen(msg), p + 1u);
         say(msg);
     }
@@ -2448,7 +2450,7 @@ static void midi_in(uint32_t notes_only)
             else if (kind == 0xC0u && d1 < NPROG) { trk_load(t, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
             else if (kind == 0xB0u && cc_map[d1]) {
                 uint32_t p = cc_map[d1] - 1u;
-                if (!is_a_only(p)) set_param_in(&live_p[t], p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
+                set_param_in(&live_p[t], p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
                 dirty_page = dirty_hdr = 1;
             }
             continue;
@@ -2575,7 +2577,7 @@ static void trk_clear(void)
 static void app_main(void)
 {
     uint32_t k;
-    uint32_t swap_seen = 0, leds_prev = 0xFFFFFFFFu, glow = 0, glow_prev = 0xFFFFFFFFu, ticks_seen = 0;
+    uint32_t swap_seen = 0, leds_prev = 0xFFFFFFFFu, glow = 0, glow_prev = 0xFFFFFFFFu, ticks_seen = 0, boot_save = 0;
     rnd = 0xC0FFEE42u;
 #if BOARD_SMK37
     smk_pad_events = 1;                         /* the pads are OberVave's step pads (obv_smk.h), not notes */
@@ -2616,7 +2618,7 @@ static void app_main(void)
         for (t = 0; t < NTRK; t++) { set.tprog[t] = TPROG_DEF[t]; set.mix_lvl[t] = 100; set.mix_cho[t] = set.mix_dly[t] = set.mix_rev[t] = 0; set.mix_pan[t] = 0; }
         /* track A into the effects as OberVave always was (its program's chorus, delay, reverb); B-D are sent on purpose */
         set.mix_cho[0] = set.mix_dly[0] = set.mix_rev[0] = 127;
-        set.fx_ok = 0;                          /* (fx_sync below takes them from track A's program) */
+        set.fx_ok = 0;
         set.tprog[0] = set.prog;
         set.mix_mute = set.mix_solo = 0;
         set.rec_q = RQ_16;
@@ -2631,6 +2633,13 @@ static void app_main(void)
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
     tun_apply();
+    if (set.fx_ok != FXP_OK) {                  /* (0.5.2) once: tracks B-D were not sent into the effects (OberVave: "sent on
+                                                 * purpose"), so a program's effects were heard on track A alone. Now each
+                                                 * program has its own MIX, and the mixer's sends start open on every track */
+        uint32_t t;
+        for (t = 1; t < NTRK; t++) set.mix_cho[t] = set.mix_dly[t] = set.mix_rev[t] = 127;
+        set.fx_ok = FXP_OK; boot_save = 1;
+    }
     {   /* (Rick Wright 0.5) programs 49-58 were the user's until 0.4 and are the factory's kits now. A sound saved there
          * would hide its kit, so it moves to the first free place of the user's bank (59-99), and a track that was on
          * it follows. With no place left it stays where it is (and its kit stays hidden until it is saved elsewhere) */
@@ -2644,7 +2653,7 @@ static void app_main(void)
             ps_dirty |= 1u << (i / PS_N) | 1u << (n / PS_N);
             for (t = 0; t < NTRK; t++) if (set.tprog[t] == n) set.tprog[t] = (uint8_t)i;
             if (set.prog == n) set.prog = (uint8_t)i;
-            set_dirty = 1;
+            boot_save = 1;
         }
     }
     if (set.prog >= NPROG) set.prog = 0;
@@ -2656,8 +2665,7 @@ static void app_main(void)
     {
         uint32_t t;
         for (t = 0; t < NTRK; t++) trk_load(t, set.tprog[t] < NPROG ? set.tprog[t] : 0u);
-        fx_sync();                              /* (the first start: track A's sound's effects become the song's) */
-        set_dirty = 0;
+        set_dirty = boot_save;                  /* (0.5.2: what the start itself changed is written) */
     }
     mix_apply();
     if (set.pat >= NPAT) set.pat = 0;
@@ -2855,7 +2863,7 @@ static void app_main(void)
             dirty_hdr = dirty_tags = dirty_page = 1;
         }
         if (mem_arm && fm1_ms - mem_arm_t > 3000u) { mem_arm = 0; dirty_page = dirty_steps = 1; }
-        fx_sync();
+        ctl_fx_trk = seq_trk % NTRK;            /* (0.5.2) the chain takes its shape from the sound the panel is on */
         rec_wait_check();
         if (req_page) { np = req_page - 1u; req_page = 0; if (np == page) dirty_page = dirty_steps = dirty_tags = 1; }
         if (np != page) {
@@ -2956,6 +2964,12 @@ static void app_main(void)
             } else if (page == PG_DRIVE && !layer) {   /* (VIBE) TYPE, DRIVE, TONE, MIX */
                 if (k == 0) set.dv_type = (uint8_t)clampi((int32_t)(set.dv_type % NDV) + (e > 0 ? 1 : -1), 0, NDV - 1);
                 else { uint8_t *v = k == 1 ? &set.dv_amt : k == 2 ? &set.dv_tone : &set.dv_mix; *v = (uint8_t)clampi((int32_t)*v + e * 2, 0, 127); }
+                if (!set.mix_drv[seq_trk % NTRK]) {   /* (0.5.2) this track is not sent into the drive: nothing of it would be
+                                                 * heard. Its send opens (the mixer's SEND DRIVE row closes it again) */
+                    static char dm[24];
+                    set.mix_drv[seq_trk % NTRK] = 127;
+                    dm[0] = 0; scat(dm, "TRACK "); dm[6] = TRK_L[seq_trk % NTRK]; dm[7] = 0; scat(dm, ": DRIVE SEND ON"); say(dm);
+                }
                 mix_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {   /* (a held layer has the knobs, on every page) */
                 if (k == 0) set.midi_ch = (uint8_t)clampi(set.midi_ch + (e > 0 ? 1 : -1), 0, 16);   /* (Rick Wright 0.2: the design's cards) */
@@ -2981,7 +2995,7 @@ static void app_main(void)
             } else if (layer == L_FX) {
                 static const int8_t FXP[4] = {P_CHO_MIX, P_DLY_MIX, P_REV_MIX, P_DLY_TIME};
                 layer_used = 1;
-                set_param((uint32_t)FXP[k], (int32_t)live.v[FXP[k]] + (FXP[k] == P_DLY_TIME ? (e > 0 ? 1 : -1) : e * 2));
+                set_param((uint32_t)FXP[k], (int32_t)ed_patch((uint32_t)FXP[k])->v[FXP[k]] + (FXP[k] == P_DLY_TIME ? (e > 0 ? 1 : -1) : e * 2));
                 dirty_tags = 1;
             } else if (layer == L_GLO || layer == L_SAVE) {
                 ;
