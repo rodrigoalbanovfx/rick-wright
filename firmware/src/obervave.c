@@ -1064,19 +1064,18 @@ static void browser_open(int32_t e)
     req_page = PG_BROWSER + 1u;
 }
 static void browser_turn(int32_t e) { browser_show(br_step(br_slot, e)); }
-static void browser_bank(int32_t e)             /* the same place in the next / the last bank */
+static uint32_t br_bank_t;                      /* (0.5.1) when SELECT last changed the bank (| 1; 0: never): its name is large for a second */
+static void browser_bank(int32_t e)             /* (0.5.1) the first program of the next / the last bank */
 {
-    uint32_t f, c, f2, c2, pos, b, k, n;
-    bank_of(br_slot, &f, &c, 0, &pos);
-    b = bank_no(br_slot);
-    for (k = 0; k < NBANK; k++) {               /* the next bank that shows anything (the user's may be empty) */
+    uint32_t b = bank_no(br_slot), k, n = 0;
+    for (k = 0; k < NBANK; k++) {               /* the user's bank: its first saved sound; passed over while it has none */
         b = (b + (e > 0 ? 1u : NBANK - 1u)) % NBANK;
-        bank_of(BANK_AT[b], &f2, &c2, 0, 0);
-        if (c2) break;
+        for (n = BANK_AT[b]; n < BANK_AT[b + 1u] && n >= NFACT && !psect[n / PS_N].used[n % PS_N]; n++) ;
+        if (n < BANK_AT[b + 1u]) break;
     }
-    if (pos >= c2) pos = c2 - 1u;
-    for (n = f2; !br_shown(n); n++) ;           /* its first shown slot, then pos places on */
-    browser_show(pos ? br_step(n, (int32_t)pos) : n);
+    if (k >= NBANK) return;
+    browser_show(n);
+    br_bank_t = fm1_ms | 1u;
 }
 static void browser_cancel(void) { track_sound(seq_trk % NTRK, &br_keep, br_keep_prog, br_keep_ed); }
 
@@ -1242,7 +1241,11 @@ static void draw_main(void)
         uint32_t f, c, at;
         const char *bn;
         bank_of(br_slot, &f, &c, &bn, &at);
-        title[0] = 0; scat(title, "PRESETS");
+        title[0] = 0;
+        if (br_bank_t && (fm1_ms | 1u) - br_bank_t < 1000u) {   /* (0.5.1) the bank just chosen with SELECT: its name, large */
+            static const char *const BS[NBANK] = {"DAWN", "PRISM", "BEAT", "USER"};
+            scat(title, BS[bank_no(br_slot)]);
+        } else { br_bank_t = 0; scat(title, "PRESETS"); }
         sub[0] = 0; scat(sub, bn);
         fmt_n3(tag, at + 1u); scat(tag, "/"); fmt_n3(tag + 4, c);
         tc = RW_CREAM;
@@ -2896,7 +2899,7 @@ static void app_main(void)
                 say(to == ENG_CLASSIC ? "ENGINE: POLY" : to == ENG_LEAD ? "ENGINE: LEAD" : to == ENG_DRUMS ? "ENGINE: DRUMS" : "ENGINE: STRINGS");
                 dirty_hdr = dirty_tags = dirty_page = 1;
             }
-            else if (page == PG_BROWSER && !layer) browser_turn(e > 0 ? 8 : -8);   /* (the browser: eight at a time) */
+            else if (page == PG_BROWSER && !layer) ;   /* (0.5.1) the browser: ALGORITHM does nothing (it was eight at a time) */
             else if (page == PG_SAVE && !layer) { sv_field = 1; sv_cur = (uint32_t)clampi((int32_t)sv_cur + (e > 0 ? 1 : -1), 0, PATCH_NAME - 1); }
             else trk_select((uint32_t)clampi((int32_t)seq_trk + (e > 0 ? 1 : -1), 0, NTRK - 1));
         }

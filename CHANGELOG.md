@@ -1,5 +1,16 @@
 # Changelog
 
+## Rick Wright 0.5.1 – 2026-12-05
+
+The preset browser's controls only; the audio is 0.5's bit for bit.
+
+- **SELECT** in the browser jumps to the **first program** of the next / the previous bank (DAWN 1, PRISM 25, BEAT 49,
+  USER = its first saved sound; USER is passed over while it is empty). The bank's name stands large in the header
+  for a second. It used to keep the place within the bank.
+- **ALGORITHM** does nothing in the browser (it moved eight programs at a time). **PRESETS** is one program at a
+  time, as before.
+- Identity still `FM-1_4305`; the version reads `0.5.1`. Package `rick-wright-0.5.1.fwsc`.
+
 ## Rick Wright 0.5 – 2026-12-05
 
 Still a build for one unit. A fourth engine, DRUMS, with a bank of kits; the play page's header redrawn around the
