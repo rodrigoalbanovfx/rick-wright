@@ -30,8 +30,9 @@ enum {
 #if NPARAM + PATCH_NAME > PATCH_BYTES
 #error "the patch outgrew PATCH_BYTES"
 #endif
-#define NPROG 99u                               /* (Rick Wright 0.2) 1-48 the factory's two banks, 49-99 the user's (INIT until saved) */
-#define NFACT 48u
+#define NPROG 99u                               /* (Rick Wright 0.5) 1-48 the factory's two song banks, 49-58 its drum kits, 59-99 the user's (INIT until saved) */
+#define NFACT 58u
+#define NSONG 48u                               /* (the two banks of 24 before the kits) */
 
 enum { K_NUM, K_BIP, K_ONOFF, K_WAVE, K_FTYPE, K_MODE, K_LSHAPE, K_LPHASE, K_TO, K_ARP, K_DIV, K_SEMI, K_MS, K_HZ,
        K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV, K_ENGINE };
@@ -39,7 +40,7 @@ enum { W_OFF, W_SAW, W_PLS, W_BOTH };
 /* (Rick Wright) one engine per track. ENG_CLASSIC is OberVave's two-oscillator voice, unchanged; ENG_LEAD a
  * Minimoog-style mono lead (rw_lead.h); ENG_STRINGS a Solina-style divide-down string ensemble (rw_strings.h).
  * Organ, Sequence and Pad follow in later phases: new values go at the end, stored patches keep theirs. */
-enum { ENG_CLASSIC, ENG_LEAD, ENG_STRINGS, NENGINE };
+enum { ENG_CLASSIC, ENG_LEAD, ENG_STRINGS, ENG_DRUMS, NENGINE };   /* (0.5) DRUMS: rw_drums.h */
 enum { F_LP12, F_HP12, F_BP12, F_NOTCH, F_LP24, F_SEM, NFTYPE };   /* SEM: LP .. notch .. HP by MORPH */
 enum { M_POLY, M_DUAL, M_UNISON, M_MONO };
 enum { L_TRI, L_SAW, L_RAMP, L_SQR, L_SH, L_RND };
@@ -123,7 +124,7 @@ static const pdef_t PDEF[NPARAM] = {
     [P_REV_MIX] = {"MIX", 127, 0, K_NUM, 0},
 };
 
-static const char *const ENGINE_NAME[NENGINE] = {"CLASSIC", "LEAD", "STRINGS"};
+static const char *const ENGINE_NAME[NENGINE] = {"CLASSIC", "LEAD", "STRINGS", "DRUMS"};
 /* what P_X1..P_X3 are in each engine (the knob label, the value a sound gets when the engine is chosen) */
 typedef struct { const char *name; uint8_t def; } xdef_t;
 static const xdef_t ENG_X[NENGINE][3] = {
@@ -131,6 +132,7 @@ static const xdef_t ENG_X[NENGINE][3] = {
     [ENG_LEAD] = {{"OSC 3", 100}, {"O3 TUNE", 24}, {"FEEDBK", 0}},      /* the third oscillator an octave below, its
                                                  * detune (0 .. +25 cents), the output fed back into the mixer */
     [ENG_STRINGS] = {{"8 FT", 110}, {"4 FT", 90}, {"ENSEMBLE", 127}},    /* the two registers, the ensemble (0 = dry) */
+    [ENG_DRUMS] = {{"KIT", 0}, {"TUNE", 64}, {"DECAY", 64}},             /* (0.5) the kit 0..4, +-12 semitones, the decays (64 = as made) */
 };
 static inline uint32_t patch_engine(const uint8_t *pv) { return pv[P_ENGINE] < NENGINE ? pv[P_ENGINE] : (uint32_t)ENG_CLASSIC; }
 static inline const char *param_label(const uint8_t *pv, uint32_t p)   /* the knob's label for this sound */

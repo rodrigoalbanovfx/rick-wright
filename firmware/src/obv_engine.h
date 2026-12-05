@@ -177,6 +177,9 @@ static void str_release_part(uint32_t p);
 static void str_key_up(uint32_t p, uint32_t note);
 static void str_sustain_up(uint32_t p);
 static int str_quiet(void);
+static void dr_note_on(uint32_t p, uint32_t note, uint32_t vel);   /* (Rick Wright 0.5) the DRUMS engine (rw_drums.h) */
+static void dr_release_part(uint32_t p);
+static int dr_quiet(void);
 
 static int part_grouped(uint32_t part)
 {
@@ -247,6 +250,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
         pt[part].last_pitch16 = NOTE16(note);
         return;
     }
+    if (part_engine(part) == ENG_DRUMS) { dr_note_on(part, note, vel); return; }   /* (0.5) a drum struck: its own voices */
     if (mode == M_POLY) {
         uint32_t v = voice_alloc(part);
         voice_start(&vc[v], part, note, vel, 0, (PAN_CARD[v % NCARD] * spread) >> 7);
@@ -305,7 +309,7 @@ static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
     const uint8_t *pv = pt[part].p->v;
     uint32_t v, mode = part_mode(part);
     str_note_off(part, note);                   /* (Rick Wright) a STRINGS key, if it is one (also after an engine change) */
-    if (part_engine(part) == ENG_STRINGS) {     /* (a card that still sounds from before the engine was chosen: let go too) */
+    if (part_engine(part) == ENG_STRINGS || part_engine(part) == ENG_DRUMS) {   /* (0.5: a drum rings on) a card that still sounds from before the engine was chosen: let go too */
         for (v = 0; v < NV; v++)
             if (vc[v].gate && vc[v].note == note && vc[v].part == part) vc[v].gate = 0;
         return;
@@ -333,7 +337,7 @@ static void voices_release_all(void)
 {
     uint32_t v;
     for (v = 0; v < NV; v++) vc[v].gate = 0;
-    for (v = 0; v < NPART; v++) str_release_part(v);
+    for (v = 0; v < NPART; v++) { str_release_part(v); dr_release_part(v); }
 }
 static void voices_release_part(uint32_t part)
 {
@@ -341,6 +345,7 @@ static void voices_release_part(uint32_t part)
     for (v = 0; v < NV; v++)
         if (vc[v].part == part) vc[v].gate = 0;
     str_release_part(part);
+    dr_release_part(part);
 }
 
 static int seq_phase(uint32_t *ph);             /* the sequencer (its file): running, and where in the beat (frames) */
@@ -799,6 +804,7 @@ static void voice_render(voice_t *v, int32_t *out)
 
 #include "rw_lead.h"                           /* (Rick Wright) the LEAD engine's voice */
 #include "rw_strings.h"                        /* the STRINGS engine */
+#include "rw_drums.h"                          /* (0.5) the DRUMS engine */
 
 /* the mixer: each sound into its own bus, then by its level and pan to the output, and by its three sends into the
  * effects (VIBE: chorus, delay, reverb side by side, as return tracks; their MIX = the return's level) */
@@ -851,6 +857,8 @@ static void engine_audio(int32_t *out, uint32_t n)
         }
         for (p = 0; p < NPART; p++)             /* (Rick Wright) the STRINGS engines: per track, outside the cards */
             if (str_render(p, bus[p] + 2u * b)) used |= 1u << p;
+        for (p = 0; p < NPART; p++)             /* (0.5) and the DRUMS */
+            if (dr_render(p, bus[p] + 2u * b)) used |= 1u << p;
     }
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
@@ -916,7 +924,7 @@ static int engine_quiet(void)                   /* nothing sounds: a flash erase
     uint32_t v;
     for (v = 0; v < NV; v++)
         if (vc[v].ae.stage != E_IDLE || vc[v].gate) return 0;
-    if (!str_quiet()) return 0;
+    if (!str_quiet() || !dr_quiet()) return 0;
     return nq_r == nq_w;
 }
 

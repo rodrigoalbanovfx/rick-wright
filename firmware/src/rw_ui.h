@@ -25,7 +25,7 @@
 #define RW_VIOLET RGB(184, 140, 228)
 static const uint16_t RW_SPECTRUM[6] = {RW_RED, RW_ORANGE, RW_YELLOW, RW_GREEN, RW_BLUE, RW_VIOLET};
 /* the engines' colours (the design's): the poly voice has the Pad's blue until the Pad engine itself exists */
-static const uint16_t RW_ENGINE_C[NENGINE] = {[ENG_CLASSIC] = RW_BLUE, [ENG_LEAD] = RW_ORANGE, [ENG_STRINGS] = RW_YELLOW};
+static const uint16_t RW_ENGINE_C[NENGINE] = {[ENG_CLASSIC] = RW_BLUE, [ENG_LEAD] = RW_ORANGE, [ENG_STRINGS] = RW_YELLOW, [ENG_DRUMS] = RW_GREEN};
 
 typedef struct {
     const char *label;
@@ -62,37 +62,106 @@ static void rw_ring(int32_t cx, int32_t cy, int32_t r, uint16_t c)
     }
 }
 
-/* ---- (0.4) the prism takes part.
- * The play page's header has the splash's prism small at its right (64 x 28 at 168, 3): the beam in, the triangle,
- * and six rays whose length and spread follow the output's level (0 = silence: no rays, the beam dark; 6 = full).
- * It is a strip of its own: a change of level sends 1,792 pixels (2.4 ms of SPI), at most ten times a second. */
-#define RW_PRISM_X 168
-#define RW_PRISM_Y 3
-#define RW_PRISM_W 64
-#define RW_PRISM_H 28
-static void rw_prism_scene(int32_t ox, int32_t oy, int32_t level)
-{
-    int32_t i, len = level * 5;
-    uint16_t c = level ? RW_CREAM : RW_MUTED;
-    cv_line(ox, oy + 17, ox + 21, oy + 13, level ? RW_CREAM : RW_RULE);
-    if (level) cv_line(ox + 22, oy + 13, ox + 32, oy + 13, RW_RULE);
-    cv_line(ox + 27, oy + 1, ox + 15, oy + 25, c);
-    cv_line(ox + 15, oy + 25, ox + 39, oy + 25, c);
-    cv_line(ox + 39, oy + 25, ox + 27, oy + 1, c);
-    for (i = 0; i < 6 && level; i++)
-        cv_line(ox + 34, oy + 13 + (i > 2), ox + 33 + len, oy + 14 + len / 10 + ((2 * i - 5) * len) / 14, RW_SPECTRUM[i]);
-}
-static void rw_prism(int32_t level)
-{
-    cv_begin(RW_PRISM_W, RW_PRISM_H, C_BLACK);
-    rw_prism_scene(0, 0, level);
-    cv_blit(RW_PRISM_X, RW_PRISM_Y);
-}
-
 static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
 {
     return (uint16_t)(((c >> 11) * q8 >> 8) << 11 | (((c >> 5) & 63u) * q8 >> 8) << 5 | ((c & 31u) * q8 >> 8));
 }
+
+/* ---- (0.4) the prism takes part; (0.5) with the whole header for itself.
+ * On the play page a beam enters at the screen's left edge, runs level BEHIND the title (which is drawn at three
+ * quarters of FONT_L to leave it room), meets the prism at 145 and leaves it as six rays to the right edge.
+ *   silence   the beam grey, the rays a short dim stub (14 pixels)
+ *   sound     the beam cream, brighter with the level (1..6); the rays longer and wider with it
+ *   alive     a brighter stretch travels along the beam, left to right, and the rays' ends flicker a pixel or two
+ * It is drawn as two strips of their own, so the motion costs little SPI (1.33 us a pixel):
+ *   the beam   145 x 3 at (0, 15), with the title's rows in it: 435 pixels, 0.6 ms; a step every 60 ms
+ *   the fan    102 x 31 at (138, 0): 3,162 pixels, 4.2 ms; at a change of level (ten a second at most, as 0.4) and,
+ *              while there is sound, every 200 ms for the flicker
+ * Nothing here is in the audio path: obervave.c draw_main calls it from the main loop. */
+#define RW_BEAM_Y 16
+#define RW_BEAM_W 145                           /* the beam's strip: 0 .. 144, rows 15 .. 17 */
+#define RW_FAN_X 138                            /* the prism's and the rays' strip: 138 .. 239, rows 0 .. 30 */
+#define RW_FAN_W 102
+#define RW_FAN_H 31
+/* text at three quarters of a font's size: every 3 x 3 pixels are the mean of the 4 x 4 they cover. Returns the end x */
+static int32_t rw_text34(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
+{
+    uint16_t ramp[16];
+    uint32_t r = c >> 11, g = (c >> 5) & 63u, b = c & 31u, a, adv = 0;
+    for (a = 0; a < 16u; a++)
+        ramp[a] = (uint16_t)(((r * a / 15u) << 11) | ((g * a / 15u) << 5) | (b * a / 15u));
+    for (; *s; s++) {
+        uint32_t gi = glyph(f, (uint8_t)*s), w = f->bw[gi], bpr = (w + 1u) / 2u, dw = (w * 3u + 3u) / 4u, dh = (f->h * 3u + 3u) / 4u, dx, dy;
+        const uint8_t *gd = f->data + f->off[gi];
+        int32_t px = x + (int32_t)(adv * 3u / 4u) - (int32_t)(f->pad * 3u / 4u);
+        for (dy = 0; dy < dh; dy++)
+            for (dx = 0; dx < dw; dx++) {
+                uint32_t acc = 0, i, j;         /* in thirds of a source pixel: this one covers 4 dx .. 4 dx + 4 */
+                for (j = 4u * dy / 3u; j * 3u < 4u * dy + 4u && j < f->h; j++) {
+                    uint32_t y0 = j * 3u > 4u * dy ? j * 3u : 4u * dy, y1 = j * 3u + 3u < 4u * dy + 4u ? j * 3u + 3u : 4u * dy + 4u;
+                    for (i = 4u * dx / 3u; i * 3u < 4u * dx + 4u && i < w; i++) {
+                        uint32_t x0 = i * 3u > 4u * dx ? i * 3u : 4u * dx, x1 = i * 3u + 3u < 4u * dx + 4u ? i * 3u + 3u : 4u * dx + 4u;
+                        uint32_t v = gd[j * bpr + i / 2u];
+                        v = (i & 1u) ? (v & 15u) : (v >> 4);
+                        acc += v * (x1 - x0) * (y1 - y0);
+                    }
+                }
+                acc = (acc + 8u) >> 4;
+                if (acc) cv_pset(px + (int32_t)dx, y + (int32_t)dy, ramp[acc > 15u ? 15u : acc]);
+            }
+        adv += f->adv[gi];
+    }
+    return x + (int32_t)(adv * 3u / 4u);
+}
+/* the beam with the title over it. ph: the animation's step (the bright stretch moves 6 pixels a step, then waits) */
+static void rw_beam(const char *title, uint16_t tc, int32_t level, uint32_t ph)
+{
+    int32_t head = (int32_t)(ph * 6u % 198u), x;
+    uint16_t base = level ? rw_dim(RW_CREAM, 100u + (uint32_t)level * 14u) : RW_RULE, top = level ? RW_CREAM : RW_MUTED;
+    cv_rect(0, RW_BEAM_Y, RW_BEAM_W, 1, base);
+    for (x = head - 23; x <= head; x++) {       /* the stretch: brightest at its head */
+        uint32_t k = (uint32_t)(x - (head - 23)) * 11u;   /* 0 .. 253 */
+        uint16_t c = (uint16_t)(rw_dim(base, 256u - k) + rw_dim(top, k));
+        if (x >= 0 && x < RW_BEAM_W) cv_pset(x, RW_BEAM_Y, c);
+    }
+    if (level > 2)                              /* loud: the head has a halo */
+        for (x = head - 5; x <= head; x++)
+            if (x >= 0 && x < RW_BEAM_W) { cv_pset(x, RW_BEAM_Y - 1, rw_dim(RW_CREAM, 70)); cv_pset(x, RW_BEAM_Y + 1, rw_dim(RW_CREAM, 70)); }
+    rw_text34(12, 5, &FONT_L, title, tc);
+}
+/* the prism and its rays; ox: the canvas's left edge on the screen */
+static void rw_fan(int32_t ox, int32_t level, uint32_t ph)
+{
+    int32_t i;
+    uint16_t c = level ? RW_CREAM : RW_MUTED;
+    cv_line(145 - ox, RW_BEAM_Y, 159 - ox, RW_BEAM_Y, level ? RW_MUTED : RW_RULE);   /* the light inside */
+    cv_line(152 - ox, 2, 139 - ox, 27, c);
+    cv_line(139 - ox, 27, 165 - ox, 27, c);
+    cv_line(165 - ox, 27, 152 - ox, 2, c);
+    for (i = 0; i < 6; i++) {
+        uint32_t r = (ph * 2654435761u + (uint32_t)i * 40503u) * 2246822519u >> 16;   /* this step's flicker */
+        int32_t len = level ? 16 + level * 10 + (int32_t)(r % 5u) - 2 : 14;
+        uint16_t rc = level ? rw_dim(RW_SPECTRUM[i], 196u + (r >> 4) % 61u) : rw_dim(RW_SPECTRUM[i], 150);
+        int32_t y1 = RW_BEAM_Y + len / 16 + ((2 * i - 5) * len) / 52;
+        cv_line(160 - ox, RW_BEAM_Y + (i > 2), 160 + len - ox, y1, rc);
+        if (level > 1) cv_line(166 - ox, RW_BEAM_Y + (i > 2) + 1, 160 + len - ox, y1 + 1, rc);   /* a second row: the ray has body */
+    }
+}
+static void rw_prism_beam(const char *title, uint16_t tc, int32_t level, uint32_t ph)
+{
+    cv_begin(RW_BEAM_W, 3, C_BLACK);
+    cv_oy = -(RW_BEAM_Y - 1);
+    rw_beam(title, tc, level, ph);
+    cv_oy = 0;
+    cv_blit(0, RW_BEAM_Y - 1);
+}
+static void rw_prism_fan(int32_t level, uint32_t ph)
+{
+    cv_begin(RW_FAN_W, RW_FAN_H, C_BLACK);
+    rw_fan(RW_FAN_X, level, ph);
+    cv_blit(RW_FAN_X, 0);
+}
+
 /* The spectrum rule under the header answers a knob: the segment of the card's colour swells to four rows, the knob's
  * quarter of it (1 2 3 4, left to right) turns cream, the other five colours step back; then it fades in three steps
  * (level 3, 2, 1; 0 = at rest). The rule alone is a strip of 240 x 4: 960 pixels, 1.3 ms of SPI per step. seg -1: no
@@ -111,15 +180,15 @@ static void rw_rule(int32_t seg, uint32_t knob, uint32_t level)
     cv_blit(0, 48);
 }
 
-/* prism: -1 none, else the level its rays show (the play page) */
-static void rw_header(const char *title, uint16_t tc, const char *sub, const char *tag, int32_t prism)
+/* prism: -1 none, else the level its rays show (the play page: the title smaller, the beam behind it), at step ph */
+static void rw_header(const char *title, uint16_t tc, const char *sub, const char *tag, int32_t prism, uint32_t ph)
 {
     uint32_t i;
     cv_begin(240, 52, C_BLACK);
-    cv_text(12, 2, &FONT_L, title, tc);
+    if (prism >= 0) { rw_beam(title, tc, prism, ph); rw_fan(0, prism, ph); }
+    else cv_text(12, 2, &FONT_L, title, tc);
     cv_text(12, 32, &FONT_S, sub, RW_CREAM);
     if (tag && tag[0]) cv_text(228 - text_w(&FONT_S, tag), 32, &FONT_S, tag, RW_MUTED);
-    if (prism >= 0) rw_prism_scene(RW_PRISM_X, RW_PRISM_Y, prism);
     for (i = 0; i < 6u; i++) cv_rect((int32_t)i * 40, 48, 40, 2, RW_SPECTRUM[i]);
     cv_blit(0, 0);
 }

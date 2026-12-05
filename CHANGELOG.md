@@ -1,5 +1,39 @@
 # Changelog
 
+## Rick Wright 0.5 – 2026-12-05
+
+Still a build for one unit. A fourth engine, DRUMS, with a bank of kits; the play page's header redrawn around the
+prism. The 48 song programs sound bit for bit as in 0.4 and every control of 0.4 is where it was.
+
+- **DRUMS** (`firmware/src/rw_drums.h`), green: every drum is made on the spot from four parts - a sine with a pitch
+  drop and some bite, filtered noise, six detuned squares through a filter (the metal), a click - each with its own
+  decay. No samples. Eight voices per track; a drum struck again takes its own voice back, a closed hat cuts the open
+  one. Five kits of sixteen drums: **TIME** (a dry kit, rototoms, clocks, bells, an alarm), **SPEAK** (the heartbeat,
+  clocks, a till, coins, a hum), **NUMB** (the big slow kit), **SHINE** (brushes, mallets, swells, glass), **ONE**
+  (the hard one: sweeps, wind, a reversed cymbal).
+  The keys: the FM-1's 27 are the sixteen drums from the lowest key up, then eleven keys of one drum of the kit tuned
+  in semitones (-5 .. +5: the rototoms in TIME, a bell in SPEAK, a tom in NUMB and ONE, the glass in SHINE). The map
+  repeats every 27 notes, so OCT only moves it and any MIDI note plays something. Keys, the arpeggiator and the
+  sequencer all strike them; a key let go changes nothing (a drum rings out).
+  The play page: **KIT**, **TUNE** (+-12 semitones), **DECAY** (all the decays, shorter or longer), **TONE** (the
+  CUTOFF knob: the middle is the kit as made; lower takes the noise and metal away, higher the tone). Under the
+  cards, the drum struck last: its pitch falling, the decays of its three parts, their levels, its name.
+  ALGORITHM on the play page now goes STRINGS > LEAD > DRUMS > POLY.
+- **BANK 3 / BEAT**, programs 49-58: KIT TIME, KIT SPEAK, KIT NUMB, KIT SHINE, KIT ONE, and five turns of them -
+  ROTOTOMS, HEARTBEAT, NUMB BIG, BRUSHES, ONE HEAVY. **The user's bank is now BANK 4 / USER, 59-99 (41 places; it
+  was 49-99).** A sound saved in 49-58 with 0.2-0.4 is not lost: at the first start it moves to the first free
+  place from 59 up, and a track that was on it follows.
+  Their VOLUMEs are measured as the bank's: a groove's sample peak at WELCOME's (-4.9 dBFS), its hardest stroke no
+  more than 6 dB into the track's soft stage. A drum kit at that peak is 3-5 LU quieter than a held lead by the
+  loudness meter; that is what drums are, not a level left on the table.
+- **The play page's header**: the engine's name at three quarters of its size, and the prism with the row to
+  itself - a beam comes in at the left edge, runs behind the name, meets the prism and fans out to the right edge.
+  Silence: the beam grey, a stub of rays. Sound: the beam cream and brighter with the level, the rays longer and
+  wider. A brighter stretch travels along the beam and the rays' ends flicker. Two strips: the beam 435 pixels
+  (0.6 ms of SPI) a step, every 60 ms; the fan 3,162 pixels (4.2 ms) at a change of level or, with sound, five
+  times a second. All in the main loop.
+- Identity `FM-1_4305`, package `rick-wright-0.5.fwsc`.
+
 ## Rick Wright 0.4 – 2026-12-05
 
 Still a build for one unit. The panel as the design has it, the sound's own curves on the screen, the prism at work.

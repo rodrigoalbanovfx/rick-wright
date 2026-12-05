@@ -10,7 +10,8 @@
  *
  *   1-24   BANK 1 / DAWN    the signature sounds: leads, strings, electric pianos, organs
  *   25-48  BANK 2 / PRISM   pads, basses, arpeggios, textures
- *   49-99  BANK 3 / USER    INIT until saved
+ *   49-58  BANK 3 / BEAT    (0.5) the drum kits (DRUMS, rw_drums.h): five kits and five turns of them
+ *   59-99  BANK 4 / USER    INIT until saved (49-99 until 0.4: a sound saved in 49-58 moves up at the first start)
  * The effects are the song's, not the sound's (obervave.c fx_keep): only program 1 carries effect settings, and only
  * for the very first start, when track A's sound sets them.
  *
@@ -273,11 +274,36 @@ static const uint8_t PF_BIKE[] = {P_MODE, M_MONO, P_O1_WAVE, W_PLS, P_O1_PW, 64,
     P_FTYPE, F_LP12, P_CUTOFF, 60, P_RESO, 90, P_FENV_AMT, 64, P_KEYTRK, 0,
     P_LFO_SHAPE, L_SH, P_LFO_RATE, 100, P_LFO_PHASE, LP_SYNC, P_LFO_FLT, 90, P_LFO_PITCH, 40,
     P_AA, 0, P_AD, 64, P_AS, 127, P_AR, 30, P_VEL_FLT, 0, P_VEL_AMP, 20, P_VINTAGE, 0, P_SPREAD, 30, P_VOLUME, 105, X};
+
+/* ---- BANK 3 / BEAT (0.5): the DRUMS engine's kits. KIT, TUNE, DECAY, and TONE (the CUTOFF knob: 64 = as made, lower
+ * = less noise and metal, higher = less tone). Sixteen drums from the lowest key up, then eleven keys of one tuned drum */
+#define DRUMS(kit, tune, decay, tone) P_ENGINE, ENG_DRUMS, P_X1, (kit), P_X2, (tune), P_X3, (decay), P_CUTOFF, (tone)
+/* 49 KIT TIME: a dry seventies kit, rototoms on the tuned keys, clocks and bells above */
+static const uint8_t PF_KIT_TIME[] = {DRUMS(0, 64, 64, 64), P_VOLUME, 105, X};
+/* 50 KIT SPEAK: the heartbeat, clocks, a till and coins, a hum - the sounds before the first chord */
+static const uint8_t PF_KIT_SPEAK[] = {DRUMS(1, 64, 64, 64), P_VOLUME, 109, X};
+/* 51 KIT NUMB: the big slow kit - a deep kick, a long snare, wide toms */
+static const uint8_t PF_KIT_NUMB[] = {DRUMS(2, 64, 64, 64), P_VOLUME, 106, X};
+/* 52 KIT SHINE: brushes and mallets, swells, glass */
+static const uint8_t PF_KIT_SHINE[] = {DRUMS(3, 64, 64, 64), P_VOLUME, 109, X};
+/* 53 KIT ONE: the hard one - a tight kick, sweeps and wind, a reversed cymbal */
+static const uint8_t PF_KIT_ONE[] = {DRUMS(4, 64, 64, 64), P_VOLUME, 105, X};
+/* 54 ROTOTOMS: KIT TIME tuned up and ringing, the tone forward */
+static const uint8_t PF_ROTOTOMS[] = {DRUMS(0, 80, 84, 50), P_VOLUME, 105, X};
+/* 55 HEARTBEAT: KIT SPEAK a fourth down, long and dark */
+static const uint8_t PF_HEARTBEAT[] = {DRUMS(1, 38, 88, 44), P_VOLUME, 105, X};
+/* 56 NUMB BIG: KIT NUMB lower and longer still */
+static const uint8_t PF_NUMB_BIG[] = {DRUMS(2, 48, 92, 60), P_VOLUME, 103, X};
+/* 57 BRUSHES: KIT SHINE short and bright, the noise forward */
+static const uint8_t PF_BRUSHES[] = {DRUMS(3, 72, 44, 84), P_VOLUME, 113, X};
+/* 58 ONE HEAVY: KIT ONE a third down, the decays long */
+static const uint8_t PF_ONE_HEAVY[] = {DRUMS(4, 44, 80, 58), P_VOLUME, 101, X};
+#undef DRUMS
 #undef LEAD
 #undef STRINGS
 #undef X
 
-static const factory_t FACT_INIT = {"INIT", PF_INIT};   /* 49-99 until saved */
+static const factory_t FACT_INIT = {"INIT", PF_INIT};   /* 59-99 until saved */
 static const factory_t FACTORY[NFACT] = {
     {"SHINE ON", PF_SHINE_ON}, {"US & THEM", PF_US_AND_THEM}, {"ANY COLOUR", PF_ANY_COLOUR}, {"ECHOES", PF_ECHOES},
     {"WELCOME", PF_WELCOME}, {"COMF. NUMB", PF_COMF_NUMB}, {"TIME", PF_TIME}, {"GREAT GIG", PF_GREAT_GIG},
@@ -291,4 +317,7 @@ static const factory_t FACTORY[NFACT] = {
     {"HEY YOU", PF_HEY_YOU}, {"THE TRIAL", PF_THE_TRIAL}, {"MOTHER", PF_MOTHER}, {"VERA", PF_VERA},
     {"SIGNS LIFE", PF_SIGNS_LIFE}, {"TERMINAL F", PF_TERMINAL_F}, {"CLUSTER 1", PF_CLUSTER_1}, {"ALLONS-Y", PF_ALLONS_Y},
     {"TALKIN HAW", PF_TALKIN_HAW}, {"AUTUMN 68", PF_AUTUMN_68}, {"QUICKSILVR", PF_QUICKSILVR}, {"BIKE", PF_BIKE},
+    {"KIT TIME", PF_KIT_TIME}, {"KIT SPEAK", PF_KIT_SPEAK}, {"KIT NUMB", PF_KIT_NUMB}, {"KIT SHINE", PF_KIT_SHINE},
+    {"KIT ONE", PF_KIT_ONE}, {"ROTOTOMS", PF_ROTOTOMS}, {"HEARTBEAT", PF_HEARTBEAT}, {"NUMB BIG", PF_NUMB_BIG},
+    {"BRUSHES", PF_BRUSHES}, {"ONE HEAVY", PF_ONE_HEAVY},
 };

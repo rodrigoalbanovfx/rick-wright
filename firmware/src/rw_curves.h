@@ -403,9 +403,65 @@ static void cu_mixes(const uint8_t *fx)
     }
 }
 
+/* ---- (0.5) the DRUMS: the drum struck last (drum: rw_drums.h dr_ui_last), with the sound's TUNE, DECAY and TONE.
+ * Its pitch falling to rest over 200 ms (the height is the semitones still to fall, 36 at most; the number of its
+ * rest note under it is not drawn: a drum without a tone shows the dotted line alone); the levels of its tone
+ * (the engine's colour), noise (cream) and metal (grey) over 1.5 s with the rise; three bars T N M for their levels
+ * at the stroke; its name */
+static void cu_drums(const uint8_t *pv, uint32_t drum, uint16_t c)
+{
+    uint32_t kit = dr_kit(pv), id = drum & 15u;
+    const drum_t *d = &DR_KIT[kit][id];
+    int32_t tg, ng, i, j, x0 = 12, w = 52;
+    uint32_t tau_p = DR_TAU_MS[d->swt & 31u];
+    const uint8_t lv[3] = {d->tl, d->nl, d->ml}, dc[3] = {d->td, d->nd, d->md};
+    const uint16_t col[3] = {c, RW_CREAM, RW_MUTED};
+    char nm[8];
+    dr_tone_bal(pv, &tg, &ng);
+    /* the pitch */
+    cu_floor(x0, w);
+    cu_dots_h(x0, w, CU_YB - 2, RW_RULE);
+    if (d->tl) {
+        cu_start();
+        for (i = 0; i < w; i += 2) {            /* 200 ms across: e^(-t / tau) = 2^(-1.4427 t / tau) */
+            int32_t e = exp2_q14(-(int32_t)((uint32_t)i * 200u * 94548u / ((uint32_t)w * tau_p)));
+            cu_to(x0 + i, CU_YB - 2 - clampi((int32_t)d->sweep * e >> 14, 0, 36) * (CU_H - 4) / 36, c);
+        }
+    }
+    /* the levels */
+    x0 = 76; w = 76;
+    cu_floor(x0, w);
+    for (j = 2; j >= 0; j--) {
+        uint32_t tau = DR_TAU_MS[dr_dec(dc[j], pv)], rise = (uint32_t)d->att * 10u;
+        int32_t top = (int32_t)lv[j] * (j ? ng : tg) >> 7;
+        if (!top) continue;
+        cu_start();
+        for (i = 0; i < w; i += 2) {
+            uint32_t t = (uint32_t)i * 1500u / (uint32_t)w;
+            int32_t a = t < rise ? (int32_t)(t * 16384u / rise) : exp2_q14(-(int32_t)(((t - rise) * 94548u) / tau));
+            cu_to(x0 + i, CU_YB - ((a * top) >> 14) * CU_H / 127, col[j]);
+        }
+    }
+    /* T N M at the stroke */
+    for (j = 0; j < 3; j++) {
+        int32_t top = ((int32_t)lv[j] * (j ? ng : tg) >> 7) * CU_H / 127;
+        cv_rect(164 + j * 8, 31, 6, 1, RW_RULE);
+        if (top) cv_rect(164 + j * 8, CU_YB - top, 6, top + 1, col[j]);
+    }
+    /* its name; a tuned key: the semitones it is from the drum itself */
+    for (i = 0; i < 5 && d->name[i]; i++) nm[i] = d->name[i];
+    nm[i] = 0;
+    cv_text(228 - text_w(&FONT_S, nm), drum >> 4 ? 0 : 8, &FONT_S, nm, RW_CREAM);
+    if (drum >> 4) {
+        int32_t semi = (int32_t)(drum >> 4) - 6;
+        nm[0] = semi < 0 ? '-' : '+'; nm[1] = (char)('0' + (semi < 0 ? -semi : semi)); nm[2] = 0;
+        cv_text(228 - text_w(&FONT_S, nm), 16, &FONT_S, nm, RW_MUTED);
+    }
+}
+
 /* ---- what each page shows. pv: the sound; fx: the song's effect parameters (live.v); dv: the drive send's TYPE,
  * DRIVE (the settings'); quarter_ms: a quarter note now */
-typedef struct { const uint8_t *pv, *fx; uint32_t eng, quarter_ms, dv_type, dv_amt; } rw_curves_t;
+typedef struct { const uint8_t *pv, *fx; uint32_t eng, quarter_ms, dv_type, dv_amt, drum; } rw_curves_t;
 
 static int32_t rw_curves_has(uint32_t page)
 {
@@ -422,6 +478,7 @@ static uint32_t rw_curves_key(uint32_t page, const rw_curves_t *q)
         h = (h ^ q->quarter_ms) * 16777619u;
     } else if (page == PG_DRIVE) h = (h ^ (q->dv_type | q->dv_amt << 8)) * 16777619u;
     else for (i = 0; i < sizeof SOUND; i++) h = (h ^ q->pv[SOUND[i]]) * 16777619u;   /* (a page's own knobs are among them) */
+    if (q->eng == ENG_DRUMS) h = (h ^ q->drum) * 16777619u;
     return h | 1u;
 }
 static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)
@@ -432,7 +489,8 @@ static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)
     cv_begin(240, 32, C_BLACK);
     switch (page) {
     case PG_PERFORM:
-        if (eng == ENG_LEAD) {                  /* CUTOFF + RESONANCE, GLIDE, DRIVE */
+        if (eng == ENG_DRUMS) cu_drums(pv, q->drum, accent);
+        else if (eng == ENG_LEAD) {                  /* CUTOFF + RESONANCE, GLIDE, DRIVE */
             cu_patch_filter(12, 88, pv, eng, accent);
             cu_glide(112, 52, pv[P_GLIDE], accent);
             cu_xfer(176, 52, CU_X_VOICE, 256 + pv[P_DRIVE] * pv[P_DRIVE] * 15 * 256 / 16129, accent);
@@ -447,7 +505,8 @@ static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)
         }
         break;
     case PG_ENGINE:
-        if (eng == ENG_STRINGS) { cu_registers(12, 100, pv, accent); cu_ensemble(128, 100, pv[P_X3], accent); }
+        if (eng == ENG_DRUMS) cu_drums(pv, q->drum, accent);
+        else if (eng == ENG_STRINGS) { cu_registers(12, 100, pv, accent); cu_ensemble(128, 100, pv[P_X3], accent); }
         else cu_wave(12, 216, pv, eng, 3, accent);
         break;
     case PG_OSC1: cu_wave(12, 100, pv, eng, 1, accent); cu_wave(128, 100, pv, eng, 3, RW_CREAM); break;

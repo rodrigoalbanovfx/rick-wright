@@ -4,22 +4,24 @@
 forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by zvenson (whose README follows, unchanged, below
 the line: the platform, the four tracks, the mixer, the sequencer and the effects are still OberVave's).
 
-Status: **0.4, a build for one unit.** On OberVave 3.6.1's platform it has:
+Status: **0.5, a build for one unit.** On OberVave 3.6.1's platform it has:
 
 - **its own screen** (`firmware/src/rw_ui.h`): black, cream values in the large font, one colour per engine, a
   six-colour rule under the header that answers the knob being turned. A splash, play pages of four cards per engine
-  with a small prism whose rays follow the output, EFFECTS, GLOBAL, CLOCK, a preset browser that previews under the
+  with a beam across the header into a prism whose rays follow the output, EFFECTS, GLOBAL, CLOCK, a preset browser that previews under the
   keys, a save dialog. Under the cards, **graphs of the sound's actual values** (`firmware/src/rw_curves.h`): the
   envelope, the filter's response, the LFO, the glide, the waves, the echo's repeats, the reverb's tail. The
   sequencer, the mixer and MEMORY are OberVave's views in the new colours;
 - **one engine per track** (ALGORITHM on the play page, or EDIT's first page, ENGINE): `LEAD` (a Minimoog-style mono lead: three oscillators, the
   ladder filter, glide, feedback; `firmware/src/rw_lead.h`), `STRINGS` (a Solina-style divide-down string ensemble,
-  every held key sounds, with a three-tap ensemble chorus; `firmware/src/rw_strings.h`) and `CLASSIC` (OberVave's
+  every held key sounds, with a three-tap ensemble chorus; `firmware/src/rw_strings.h`), `DRUMS` (five kits of
+  sixteen synthesized drums, no samples, eight voices; `firmware/src/rw_drums.h`) and `CLASSIC` (OberVave's
   poly voice, shown as POLY). Organ, Sequence, Pad and the new effects are not there yet;
-- **its own bank**: 48 programs named after Pink Floyd songs (`firmware/src/obv_patches.h`), none of OberVave's;
+- **its own bank**: 48 programs named after Pink Floyd songs and ten drum kits (`firmware/src/obv_patches.h`), none
+  of OberVave's: 1-24 BANK 1 / DAWN, 25-48 BANK 2 / PRISM, 49-58 BANK 3 / BEAT, 59-99 BANK 4 / USER;
 - **a render meter** on the GLOBAL page (GLO): the largest render time of the last 2 s as a share of the 5,804 us
   block, the last block, the mean, the peak, deadline misses. SELECT on that page resets it;
-- its **own package identity** (`FM-1_43XY`; this build `FM-1_4304`) and its **own storage tags**: programs, patterns
+- its **own package identity** (`FM-1_43XY`; this build `FM-1_4305`) and its **own storage tags**: programs, patterns
   and settings saved by OberVave (or Dinghy) are not read; each region starts empty and is overwritten at the first
   save. Back up first if the unit holds OberVave data you want (OberVave's backup page, with OberVave installed).
 
@@ -29,8 +31,8 @@ arpeggiator on / off (held: its page); **FX** ECHO, REVERB, CHORUS; **GLO** GLOB
 **SEQ** the sequencer (there, SAVE = MEMORY, ALGORITHM the track). A button held is a layer, as OberVave's.
 FM-1 only: the SMK-37 Pro build is switched off in this version.
 
-Build: `tools/build.py --release 0.4 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
-`build/rick-wright-0.4.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
+Build: `tools/build.py --release 0.5 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
+`build/rick-wright-0.5.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
 
 ---
 

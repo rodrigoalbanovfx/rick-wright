@@ -943,6 +943,7 @@ static const perf_t PERF[NENGINE][4] = {
     [ENG_CLASSIC] = {{P_AA, "ATTACK"}, {P_AR, "RELEASE"}, {P_CUTOFF, "CUTOFF"}, {P_O2_FINE, "DETUNE"}},
     [ENG_LEAD] = {{P_CUTOFF, "CUTOFF"}, {P_RESO, "RESONANCE"}, {P_GLIDE, "GLIDE"}, {P_DRIVE, "DRIVE"}},
     [ENG_STRINGS] = {{P_AA, "ATTACK"}, {P_AR, "RELEASE"}, {P_CUTOFF, "TONE"}, {P_X3, "ENSEMBLE"}},
+    [ENG_DRUMS] = {{P_X1, "KIT"}, {P_X2, "TUNE"}, {P_X3, "DECAY"}, {P_CUTOFF, "TONE"}},   /* (0.5) */
 };
 static int32_t page_param(uint32_t pg, uint32_t k)   /* knob k of page pg: its parameter, -1 none */
 {
@@ -1025,13 +1026,14 @@ static uint32_t br_step(uint32_t n, int32_t e)  /* e places on among the shown o
         }
     return n;
 }
+#define NBANK 4u
+static const uint8_t BANK_AT[NBANK + 1u] = {0, NSONG / 2u, NSONG, NFACT, NPROG};
+static uint32_t bank_no(uint32_t n) { uint32_t b = 0; while (b + 1u < NBANK && n >= BANK_AT[b + 1u]) b++; return b; }
 /* slot n's bank: its first slot, its name, how many of its programs are shown and which of them n is (from 0) */
 static void bank_of(uint32_t n, uint32_t *first, uint32_t *count, const char **name, uint32_t *pos)
 {
-    static const char *const BN[3] = {"BANK 1 / DAWN", "BANK 2 / PRISM", "BANK 3 / USER"};
-    uint32_t b = n < NFACT / 2u ? 0u : n < NFACT ? 1u : 2u, f, last, i, c = 0, at = 0;
-    f = b == 0u ? 0u : b == 1u ? NFACT / 2u : NFACT;
-    last = b == 0u ? NFACT / 2u : b == 1u ? NFACT : NPROG;
+    static const char *const BN[NBANK] = {"BANK 1 / DAWN", "BANK 2 / PRISM", "BANK 3 / BEAT", "BANK 4 / USER"};   /* (0.5: BEAT, the kits) */
+    uint32_t b = bank_no(n), f = BANK_AT[b], last = BANK_AT[b + 1u], i, c = 0, at = 0;
     for (i = f; i < last; i++)
         if (br_shown(i)) { if (i == n) at = c; c++; }
     *first = f; *count = c;
@@ -1064,13 +1066,12 @@ static void browser_open(int32_t e)
 static void browser_turn(int32_t e) { browser_show(br_step(br_slot, e)); }
 static void browser_bank(int32_t e)             /* the same place in the next / the last bank */
 {
-    static const uint8_t BF[3] = {0, NFACT / 2u, NFACT};
     uint32_t f, c, f2, c2, pos, b, k, n;
     bank_of(br_slot, &f, &c, 0, &pos);
-    b = f == 0u ? 0u : f < NFACT ? 1u : 2u;
-    for (k = 0; k < 3u; k++) {                  /* the next bank that shows anything (the user's may be empty) */
-        b = (b + (e > 0 ? 1u : 2u)) % 3u;
-        bank_of(BF[b], &f2, &c2, 0, 0);
+    b = bank_no(br_slot);
+    for (k = 0; k < NBANK; k++) {               /* the next bank that shows anything (the user's may be empty) */
+        b = (b + (e > 0 ? 1u : NBANK - 1u)) % NBANK;
+        bank_of(BANK_AT[b], &f2, &c2, 0, 0);
         if (c2) break;
     }
     if (pos >= c2) pos = c2 - 1u;
@@ -1166,7 +1167,7 @@ enum { BODY_CARDS, BODY_MIXER, BODY_BROWSER, BODY_SAVE };
 static void draw_main(void)
 {
     static uint32_t k_hdr, k_card[4], k_band, k_foot, k_body, mode = 0xFFu, t_last, ticks;
-    static uint32_t k_rule = 1, k_prism, pr_lvl, pr_t, t_curve;   /* (0.4) the rule as drawn (1: at rest), the prism's rays + 1, their level */
+    static uint32_t k_rule = 1, k_prism, pr_lvl, pr_t, t_curve, pr_ph, t_beam, t_fan;   /* (0.4) the rule as drawn (1: at rest), the prism's rays + 1, their level */
     static uint32_t m_t, m_last, m_avg, m_max, m_peak, m_miss, m_late, m_isr;   /* the meter, read four times a second */
     static const uint16_t FXC[3] = {RW_ORANGE, RW_BLUE, RW_VIOLET};
     uint32_t lay = layer && (layer_used || layer_lock || fm1_ms - layer_t >= 200u) ? layer : (uint32_t)L_NONE;   /* (a tap is not a layer yet) */
@@ -1263,8 +1264,13 @@ static void draw_main(void)
         pr_lvl = l > pr_lvl ? l : keep < pr_lvl ? pr_lvl - 1u : pr_lvl;
     }
     h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
-    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : -1); k_rule = 1; k_prism = pr_on ? pr_lvl + 1u : 0u; }
-    else if (pr_on && k_prism != pr_lvl + 1u) { k_prism = pr_lvl + 1u; rw_prism((int32_t)pr_lvl); }
+    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : -1, pr_ph); k_rule = 1; k_prism = pr_on ? pr_lvl + 1u : 0u; t_fan = fm1_ms; }
+    else if (pr_on && (k_prism != pr_lvl + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a new level, or their flicker */
+        k_prism = pr_lvl + 1u; t_fan = fm1_ms; rw_prism_fan((int32_t)pr_lvl, pr_ph);
+    }
+    else if (pr_on && fm1_ms - t_beam >= 50u) {   /* (0.5) the beam's bright stretch a step on (never in the pass that sent the fan) */
+        t_beam = fm1_ms; pr_ph++; rw_prism_beam(title, tc, (int32_t)pr_lvl, pr_ph);
+    }
 
     /* the body */
     if (body == BODY_CARDS || body == BODY_MIXER) {
@@ -1331,7 +1337,13 @@ static void draw_main(void)
                 const uint8_t *v = ed_patch((uint32_t)p)->v;
                 k[i].present = 1;
                 k[i].label = page == PG_PERFORM ? PERF[eng][i].label : param_label(v, (uint32_t)p);
-                if (page == PG_PERFORM && eng == ENG_STRINGS && p == P_CUTOFF) { fmt_u(k[i].value, (v[p] * 100u + 63u) / 127u); k[i].unit[0] = '%'; k[i].unit[1] = 0; }
+                if (page == PG_PERFORM && (eng == ENG_STRINGS || eng == ENG_DRUMS) && p == P_CUTOFF) { fmt_u(k[i].value, (v[p] * 100u + 63u) / 127u); k[i].unit[0] = '%'; k[i].unit[1] = 0; }
+                else if (patch_engine(v) == ENG_DRUMS && p == P_X1) scat(k[i].value, DR_KIT_NAME[dr_kit(v)]);   /* (0.5) the kit by name */
+                else if (patch_engine(v) == ENG_DRUMS && p == P_X2) {   /* TUNE: semitones, to a tenth */
+                    int32_t c = ((int32_t)v[p] - 64) * 1200 / 64 / 10;   /* tenths of a semitone */
+                    scat(k[i].value, c < 0 ? "-" : c ? "+" : ""); fmt_d1(k[i].value + slen(k[i].value), (uint32_t)(c < 0 ? -c : c));
+                    card_set(&k[i], k[i].label, "SEMI");
+                }
                 else param_card(&k[i], (uint32_t)p, v[p]);
             }
         }
@@ -1434,7 +1446,7 @@ static void draw_main(void)
             rw_curves_t q;
             q.pv = pv; q.fx = live.v; q.eng = eng;
             q.quarter_ms = ctl_ext_quarter ? ctl_ext_quarter * 1000u / FS : 60000u / (set.tempo ? set.tempo : 120u);
-            q.dv_type = set.dv_type; q.dv_amt = set.dv_amt;
+            q.dv_type = set.dv_type; q.dv_amt = set.dv_amt; q.drum = dr_ui_last[t];
             h = (rw_curves_key(page, &q) * 31u + accent) | 1u;
             /* its 10 ms of SPI never follow a card's or the header's in the same pass (the keys are read between the
              * passes), and at most 15 a second: a knob in motion redraws its card first, the curve a pass later */
@@ -2612,6 +2624,22 @@ static void app_main(void)
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
     tun_apply();
+    {   /* (Rick Wright 0.5) programs 49-58 were the user's until 0.4 and are the factory's kits now. A sound saved there
+         * would hide its kit, so it moves to the first free place of the user's bank (59-99), and a track that was on
+         * it follows. With no place left it stays where it is (and its kit stays hidden until it is saved elsewhere) */
+        uint32_t n, i = NFACT, t;
+        for (n = NSONG; n < NFACT; n++) {
+            if (!psect[n / PS_N].used[n % PS_N]) continue;
+            while (i < NPROG && psect[i / PS_N].used[i % PS_N]) i++;
+            if (i >= NPROG) break;
+            psect[i / PS_N].p[i % PS_N] = psect[n / PS_N].p[n % PS_N];
+            psect[i / PS_N].used[i % PS_N] = 1; psect[n / PS_N].used[n % PS_N] = 0;
+            ps_dirty |= 1u << (i / PS_N) | 1u << (n / PS_N);
+            for (t = 0; t < NTRK; t++) if (set.tprog[t] == n) set.tprog[t] = (uint8_t)i;
+            if (set.prog == n) set.prog = (uint8_t)i;
+            set_dirty = 1;
+        }
+    }
     if (set.prog >= NPROG) set.prog = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
     if (set.oct < -3 || set.oct > 3) set.oct = 0;
@@ -2848,8 +2876,8 @@ static void app_main(void)
             if (page == PG_PERFORM && !layer) {  /* (Rick Wright 0.4) the play page, as designed: the ENGINE - STRINGS > LEAD >
                                                  * POLY (the design's ORGAN, SEQUENCE and PAD are not engines yet; POLY has the
                                                  * Pad's place). An engine left keeps its three knobs for the way back */
-                static const uint8_t ORDER[NENGINE] = {ENG_STRINGS, ENG_LEAD, ENG_CLASSIC};
-                static uint8_t keep[NTRK][NENGINE][3], keep_ok[NTRK], keep_prog[NTRK];
+                static const uint8_t ORDER[NENGINE] = {ENG_STRINGS, ENG_LEAD, ENG_DRUMS, ENG_CLASSIC};   /* (0.5: DRUMS) */
+                static uint8_t keep[NTRK][NENGINE][3], keep_ok[NTRK], keep_prog[NTRK], keep_cut[NTRK][2];   /* ([0] the cutoff of the other engines, [1] the DRUMS' TONE) */
                 patch_t *d = ed_patch(P_ENGINE);
                 uint32_t tr = seq_trk % NTRK, was = patch_engine(d->v), at = 0, to, j;
                 while (at < NENGINE - 1u && ORDER[at] != was) at++;
@@ -2859,7 +2887,13 @@ static void app_main(void)
                 keep_ok[tr] |= (uint8_t)(1u << was);
                 set_param(P_ENGINE, (int32_t)to);
                 if (keep_ok[tr] >> to & 1u) for (j = 0; j < 3u; j++) d->v[P_X1 + j] = keep[tr][to][j];
-                say(to == ENG_CLASSIC ? "ENGINE: POLY" : to == ENG_LEAD ? "ENGINE: LEAD" : "ENGINE: STRINGS");
+                if ((was == ENG_DRUMS) != (to == ENG_DRUMS)) {   /* (0.5) the DRUMS' TONE is the CUTOFF knob: 64 is "as made" */
+                    uint32_t side = to == ENG_DRUMS;   /* (bits 6, 7 of keep_ok: that side's value is kept) */
+                    keep_cut[tr][!side] = d->v[P_CUTOFF]; keep_ok[tr] |= (uint8_t)(64u << !side);
+                    if (keep_ok[tr] >> (6u + side) & 1u) d->v[P_CUTOFF] = keep_cut[tr][side];
+                    else if (side) d->v[P_CUTOFF] = 64;
+                }
+                say(to == ENG_CLASSIC ? "ENGINE: POLY" : to == ENG_LEAD ? "ENGINE: LEAD" : to == ENG_DRUMS ? "ENGINE: DRUMS" : "ENGINE: STRINGS");
                 dirty_hdr = dirty_tags = dirty_page = 1;
             }
             else if (page == PG_BROWSER && !layer) browser_turn(e > 0 ? 8 : -8);   /* (the browser: eight at a time) */
@@ -2950,6 +2984,9 @@ static void app_main(void)
                 dirty_steps = 1;
             } else if (p >= 0) {
                 int32_t step = PDEF[p].max >= 100 ? 2 : 1;
+                if (p == P_X1 && patch_engine(ed_patch(P_X1)->v) == ENG_DRUMS)   /* (0.5) the kit: one a click, 0 .. 4 */
+                    set_param(P_X1, clampi((int32_t)dr_kit(ed_patch(P_X1)->v) + (e > 0 ? 1 : -1), 0, DR_NKIT - 1));
+                else
                 set_param((uint32_t)p, (int32_t)ed_patch((uint32_t)p)->v[p] + e * step);
                 auto_rec((uint32_t)p);
                 if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE || p == P_ENGINE || p >= P_CHO_RATE) dirty_tags = 1;
