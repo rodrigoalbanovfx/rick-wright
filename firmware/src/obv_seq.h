@@ -83,10 +83,22 @@ static void pat_init(pattern_t *p)
         p->trk[t].pad[0] = p->trk[t].pad[1] = 0;
     }
 }
-static void pat_factory(uint32_t n, pattern_t *p)   /* a pattern never saved: empty, four bars of sixteenths */
+/* a pattern never saved: empty, a bar of sixteenths per track. (Rick Wright 0.2) The last one is the demo, our own two
+ * bars: track D (the bass) pulses on E in eighths with a turn at the end of the bar, track B (the strings) holds E
+ * minor, then A, a bar each; A and C are left for the hands */
+static void pat_factory(uint32_t n, pattern_t *p)
 {
-    (void)n;
+    static const uint8_t BASS[16] = {28, 0, 28, 0, 28, 0, 28, 28, 28, 0, 28, 0, 31, 0, 33, 35};
+    static const uint8_t CHORD[2][3] = {{52, 55, 59}, {52, 57, 61}};
+    uint32_t i, k;
     pat_init(p);
+    if (n != NPAT - 1u) return;
+    for (i = 0; i < 16u; i++) { p->st[3][i].note[0] = BASS[i]; p->st[3][i].gate = 70; p->st[3][i].vel = i & 3u ? 80 : 100; }
+    p->trk[1].div = D_4; p->trk[1].len = 8;
+    for (i = 0; i < 8u; i++) {
+        for (k = 0; k < 3u; k++) p->st[1][i].note[k] = CHORD[i / 4u][k];
+        p->st[1][i].gate = (i & 3u) == 3u ? 110 : GATE_TIE;
+    }
 }
 
 /* ---- the player (ISR, per CTL block) */
