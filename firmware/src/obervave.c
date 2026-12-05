@@ -934,6 +934,9 @@ static uint32_t trk_state(uint32_t t);
  * strips whose content changed (a key per strip): a knob turned is one card, 8,160 pixels. */
 static uint32_t ui_fresh = 1;                   /* every strip again (the start, the Mirror, back from the sequencer) */
 
+#include "rw_curves.h"                         /* (Rick Wright 0.4) the band as graphs of the sound's values */
+static uint32_t ui_knob_t, ui_knob_k;           /* (0.4) a knob turned: when (| 1; 0 = none) and which: the spectrum rule answers */
+
 /* the play page (HOME): four knobs per engine, as the design's cards */
 typedef struct { int8_t p; const char *label; } perf_t;
 static const perf_t PERF[NENGINE][4] = {
@@ -1163,13 +1166,14 @@ enum { BODY_CARDS, BODY_MIXER, BODY_BROWSER, BODY_SAVE };
 static void draw_main(void)
 {
     static uint32_t k_hdr, k_card[4], k_band, k_foot, k_body, mode = 0xFFu, t_last, ticks;
+    static uint32_t k_rule = 1, k_prism, pr_lvl, pr_t, t_curve;   /* (0.4) the rule as drawn (1: at rest), the prism's rays + 1, their level */
     static uint32_t m_t, m_last, m_avg, m_max, m_peak, m_miss, m_late, m_isr;   /* the meter, read four times a second */
-    static const uint16_t FXC[4] = {RW_ORANGE, RW_BLUE, RW_VIOLET, RW_RED};
+    static const uint16_t FXC[3] = {RW_ORANGE, RW_BLUE, RW_VIOLET};
     uint32_t lay = layer && (layer_used || layer_lock || fm1_ms - layer_t >= 200u) ? layer : (uint32_t)L_NONE;   /* (a tap is not a layer yet) */
     uint32_t body = lay ? (uint32_t)BODY_CARDS : page == PG_MIXER ? (uint32_t)BODY_MIXER : page == PG_BROWSER ? (uint32_t)BODY_BROWSER
                   : page == PG_SAVE ? (uint32_t)BODY_SAVE : (uint32_t)BODY_CARDS;
     uint32_t steps = body == BODY_CARDS && (lay == L_SEQ || lay == L_EDIT || rec || SMK_PAD_HELD);
-    uint32_t i, h, m = body | steps << 4, t = seq_trk % NTRK, fx = !lay && page >= PG_DELAY && page <= PG_DRIVE;
+    uint32_t i, h, m = body | steps << 4, t = seq_trk % NTRK, fx = !lay && page >= PG_DELAY && page <= PG_CHORUS, pr_on, sent = 0;
     const uint8_t *pv = ed_patch(0)->v;
     uint32_t eng = patch_engine(pv);
     uint16_t accent = RW_ENGINE_C[eng], tc = accent, acc[4];
@@ -1185,6 +1189,7 @@ static void draw_main(void)
         if (!ui_fresh) lcd_fill(0, 52, 240, 188, C_BLACK);   /* (fresh: whoever asked has cleared the whole screen) */
         ui_fresh = 0; mode = m;
         k_hdr = k_band = k_foot = k_body = 0;
+        k_prism = 0;
         for (i = 0; i < 4u; i++) k_card[i] = 0;
         dirty_steps = 1;
     }
@@ -1213,12 +1218,13 @@ static void draw_main(void)
     else if (lay == L_FX) { title[0] = 0; scat(title, "FX MIX"); sub[0] = 0; scat(sub, "THE EFFECTS' RETURNS"); tc = accent = RW_ORANGE; }
     else if (page == PG_PERFORM) { title[0] = 0; scat(title, eng == ENG_CLASSIC ? "POLY" : ENGINE_NAME[eng]); }
     else if (fx) {
-        static const char *const FXN[4] = {"ECHO", "REVERB", "CHORUS", "DRIVE"};
+        static const char *const FXN[3] = {"ECHO", "REVERB", "CHORUS"};
         title[0] = 0; scat(title, "EFFECTS");
         sub[0] = 0; scat(sub, FXN[page - PG_DELAY]);
-        tag[0] = (char)('1' + (page - PG_DELAY)); tag[1] = 0; scat(tag, "/4");
+        tag[0] = (char)('1' + (page - PG_DELAY)); tag[1] = 0; scat(tag, "/3");
         tc = accent = FXC[page - PG_DELAY];
     }
+    else if (page == PG_DRIVE) { sub[0] = 0; scat(sub, "THE DRIVE SEND"); tag[0] = 0; tc = accent = RW_RED; }   /* (0.4: with GLO's pages) */
     else if (page == PG_GLOBAL) { sub[0] = 0; scat(sub, "SYSTEM SETTINGS"); tag[0] = 0; tc = RW_CREAM; accent = RW_MUTED; }
     else if (page == PG_CLOCK) {
         sub[0] = 0; scat(sub, "TEMPO AND SYNC"); tc = RW_CREAM; accent = RW_GREEN;
@@ -1245,8 +1251,20 @@ static void draw_main(void)
         if (toasting) { sub[0] = 0; scat(sub, toast); }
         else if (hint) { sub[0] = 0; scat(sub, h1); }
     }
-    h = rw_hash(rw_hash(rw_hash(tc, title), sub), tag) | 1u;
-    if (h != k_hdr) { k_hdr = h; rw_header(title, tc, sub, tag); }
+    /* (0.4) the play page's prism: its rays follow the output's peak, read ten times a second; they rise at once and
+     * fall a step per read */
+    pr_on = !lay && page == PG_PERFORM && body == BODY_CARDS;
+    if (fm1_ms - pr_t >= 100u) {
+        static const uint16_t PR_AT[6] = {200, 700, 2000, 4500, 9000, 15000};   /* of 32768: about -44 .. -7 dBFS */
+        uint32_t pk = ui_prism_peak, l = 0, keep = 0;
+        ui_prism_peak = 0; pr_t = fm1_ms;
+        while (l < 6u && pk > PR_AT[l]) l++;
+        while (keep < 6u && pk > PR_AT[keep] * 5u / 8u) keep++;   /* (4 dB of hysteresis: a level on a threshold does not flicker) */
+        pr_lvl = l > pr_lvl ? l : keep < pr_lvl ? pr_lvl - 1u : pr_lvl;
+    }
+    h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
+    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : -1); k_rule = 1; k_prism = pr_on ? pr_lvl + 1u : 0u; }
+    else if (pr_on && k_prism != pr_lvl + 1u) { k_prism = pr_lvl + 1u; rw_prism((int32_t)pr_lvl); }
 
     /* the body */
     if (body == BODY_CARDS || body == BODY_MIXER) {
@@ -1318,10 +1336,17 @@ static void draw_main(void)
             }
         }
         if (body == BODY_CARDS) {
+            uint32_t age = (fm1_ms | 1u) - ui_knob_t, lvl = !ui_knob_t || lay ? 0u : age < 160u ? 3u : age < 320u ? 2u : age < 480u ? 1u : 0u;
+            int32_t seg = -1;
             for (i = 0; i < 4u; i++) {
                 h = (rw_hash(rw_hash(rw_hash(acc[i] + (uint32_t)k[i].present * 7u + (uint32_t)k[i].plain * 131u, k[i].label), k[i].value), k[i].unit)) | 1u;
-                if (h != k_card[i]) { k_card[i] = h; rw_card(i, &k[i], acc[i]); }
+                if (h != k_card[i]) { k_card[i] = h; sent++; rw_card(i, &k[i], acc[i]); }
             }
+            /* (0.4) the spectrum rule answers the knob just turned, in its card's colour, and fades in half a second */
+            if (!lvl) ui_knob_t = 0;
+            else for (i = 0; i < 6u; i++) if (RW_SPECTRUM[i] == acc[ui_knob_k & 3u] && k[ui_knob_k & 3u].present) seg = (int32_t)i;
+            h = lvl && seg >= 0 ? 2u + lvl + ((uint32_t)seg << 4) + ((ui_knob_k & 3u) << 8) : 1u;
+            if (h != k_rule) { k_rule = h; rw_rule(seg, ui_knob_k, lvl); }
         } else {                                /* the mixer: its four knobs small, then the tracks' strip */
             static uint32_t mix_key;
             static uint8_t meter[NTRK];
@@ -1404,13 +1429,16 @@ static void draw_main(void)
             scat(l2, "  ISR "); fmt_u(l2 + slen(l2), m_isr > 99999u ? 99999u : m_isr); scat(l2, "US");
             h = (rw_hash(rw_hash(m_miss ? 3u : 2u, l1), l2)) | 1u;
             if (h != k_band) { k_band = h; rw_band(l1, RW_CREAM, l2, m_miss ? RW_RED : RW_MUTED); }
-        } else if (fx) {                        /* the effects' three mixes stay in sight on each of their pages */
-            char l3[12];
-            scat(l1, "E "); fmt_u(l1 + 2, (live.v[P_DLY_MIX] * 100u + 63u) / 127u); scat(l1, "%");
-            scat(l2, "R "); fmt_u(l2 + 2, (live.v[P_REV_MIX] * 100u + 63u) / 127u); scat(l2, "%");
-            l3[0] = 0; scat(l3, "C "); fmt_u(l3 + 2, (live.v[P_CHO_MIX] * 100u + 63u) / 127u); scat(l3, "%");
-            h = (rw_hash(rw_hash(rw_hash(5u, l1), l2), l3)) | 1u;
-            if (h != k_band) { k_band = h; rw_band3(l1, l2, l3); }
+        } else if (rw_curves_has(page)) {       /* (0.4) the sound's own curves; the effects' pages keep their three mixes
+                                                 * in sight at the right of theirs */
+            rw_curves_t q;
+            q.pv = pv; q.fx = live.v; q.eng = eng;
+            q.quarter_ms = ctl_ext_quarter ? ctl_ext_quarter * 1000u / FS : 60000u / (set.tempo ? set.tempo : 120u);
+            q.dv_type = set.dv_type; q.dv_amt = set.dv_amt;
+            h = (rw_curves_key(page, &q) * 31u + accent) | 1u;
+            /* its 10 ms of SPI never follow a card's or the header's in the same pass (the keys are read between the
+             * passes), and at most 15 a second: a knob in motion redraws its card first, the curve a pass later */
+            if (h != k_band && (!k_band || (!sent && fm1_ms - t_curve >= 66u))) { k_band = h; t_curve = fm1_ms; rw_curves(page, &q, accent); }
         } else if (page == PG_CLOCK || page == PG_OUTPUT) {
             if (page == PG_OUTPUT) scat(l1, LK_NAME[set.link % 3u]);
             else if (set.sync_int) scat(l1, "OWN TEMPO, CLOCK IGNORED");
@@ -1418,8 +1446,7 @@ static void draw_main(void)
             h = rw_hash(7u, l1) | 1u;
             if (h != k_band) { k_band = h; rw_band(l1, RW_MUTED, 0, 0); }
         } else {
-            h = (11u + eng * 4u) | 1u;
-            if (h != k_band) { k_band = h; rw_motif(eng, RW_ENGINE_C[eng]); }
+            if (k_band != 13u) { k_band = 13u; rw_band("", RW_MUTED, 0, 0); }
         }
     }
     {
@@ -1436,13 +1463,13 @@ static void draw_main(void)
             if (set.oct) { scat(f, "OCT"); fmt_s(f + slen(f), set.oct); scat(f, "  "); }
             if (f[0]) { f[slen(f) - 2u] = 0; fc = RW_CREAM; }
             else if (lay) scat(f, NM_HOME ": LOCK THE LAYER");
-            else if (page == PG_PERFORM) scat(f, "SEL: PRESETS   " NM_HOME ": MIXER");
+            else if (page == PG_PERFORM) scat(f, "ALGO: ENGINE  " NM_SELECT ": TRACK");
             else if (page == PG_MIXER) scat(f, NM_HOME ": NEXT ROW   " NM_SELECT ": PAT");
             else if (page == PG_GLOBAL) scat(f, "SEL: RESET METER  GLO: NEXT");
             else if (page == PG_OUTPUT) scat(f, "SEL: VIBE LINK   GLO: NEXT");
-            else if (page == PG_CLOCK || page == PG_SCALE) scat(f, "GLO: NEXT   " NM_HOME ": PLAY");
+            else if (page == PG_CLOCK || page == PG_SCALE || page == PG_DRIVE) scat(f, "GLO: NEXT   " NM_HOME ": PLAY");
             else if (fx) scat(f, "FX: NEXT   " NM_HOME ": PLAY");
-            else if (page == PG_ARP) scat(f, "ARP: HOLD   " NM_HOME ": PLAY");
+            else if (page == PG_ARP) scat(f, "ARP: ON/OFF   SEL: HOLD");
             else if (page == PG_FENV || page == PG_AENV) scat(f, "ENV: NEXT   " NM_HOME ": PLAY");
             else if (page >= PG_LFO && page <= PG_LFO2) scat(f, "LFO: NEXT   " NM_HOME ": PLAY");
             else scat(f, NM_EDIT ": NEXT   " NM_HOME ": PLAY");
@@ -2587,7 +2614,7 @@ static void app_main(void)
     tun_apply();
     if (set.prog >= NPROG) set.prog = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
-    if (set.oct < -2 || set.oct > 2) set.oct = 0;
+    if (set.oct < -3 || set.oct > 3) set.oct = 0;
     if (set.midi_ch > 16u) set.midi_ch = 0;
     ctl_tempo = set.tempo;
     ctl_tune8 = set.tune * 256 / 100;
@@ -2661,6 +2688,7 @@ static void app_main(void)
             else if (page == PG_PERFORM) browser_open(0);
             else if (page == PG_BROWSER) { np = PG_PERFORM; say(br_slot == br_keep_prog ? "KEPT" : "LOADED"); }
             else if (page == PG_SAVE) sv_field ^= 1u;
+            else if (page == PG_ARP) { hold ^= 1u << (seq_trk % NTRK); ctl_hold = hold; dirty_tags = 1; }   /* (0.4) the ARP page: the sound's HOLD (it was ARP pressed again) */
         }
         {
             static const uint8_t LB[5] = {BTN_SEQ, BTN_EDIT, BTN_GLO, BTN_SAVE, BTN_FX};
@@ -2686,8 +2714,8 @@ static void app_main(void)
                             entry_reset();
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_ENGINE, 7);   /* (Rick Wright: ENGINE first) */
-                        else if (LL[k] == L_FX) np = cycle_page(PG_DELAY, 4);   /* (Rick Wright 0.2: the design's order) */
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_CLOCK : page == PG_CLOCK ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : PG_GLOBAL;   /* (3.6: SCALE; Rick Wright 0.2: CLOCK) */
+                        else if (LL[k] == L_FX) np = cycle_page(PG_DELAY, 3);   /* (Rick Wright 0.4) as designed: ECHO > REVERB > CHORUS > ECHO */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_CLOCK : page == PG_CLOCK ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_DRIVE : PG_GLOBAL;   /* (3.6: SCALE; Rick Wright 0.2: CLOCK; 0.4: the drive send, out of FX's three) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else if (is_seq_page(page)) {   /* SAVE tapped in the sequencer: MEMORY (its last view) */
                             seq_view = SV_SLOTS;
@@ -2725,8 +2753,8 @@ static void app_main(void)
             } else if ((fm1_in.buttons & (3u << BTN_OCT_DOWN)) == (3u << BTN_OCT_DOWN)) {   /* both: octave 0 */
                 set.oct = 0; set_dirty = 1; set_t = fm1_ms; say("OCTAVE 0");
             } else {
-                if (b & (1u << BTN_OCT_DOWN) && set.oct > -2) { set.oct--; set_dirty = 1; set_t = fm1_ms; }
-                if (b & (1u << BTN_OCT_UP) && set.oct < 2) { set.oct++; set_dirty = 1; set_t = fm1_ms; }
+                if (b & (1u << BTN_OCT_DOWN) && set.oct > -3) { set.oct--; set_dirty = 1; set_t = fm1_ms; }   /* (0.4) -3 .. +3, as designed */
+                if (b & (1u << BTN_OCT_UP) && set.oct < 3) { set.oct++; set_dirty = 1; set_t = fm1_ms; }
             }
             dirty_steps = dirty_page = 1;
         }
@@ -2746,9 +2774,19 @@ static void app_main(void)
         }
         if (b & (1u << BTN_ENV)) np = cycle_page(PG_FENV, 2);
         if (b & (1u << BTN_LFO)) np = cycle_page(PG_LFO, 3);
-        if (b & (1u << BTN_ARP)) {
-            if (page == PG_ARP) { hold ^= 1u << (seq_trk % NTRK); ctl_hold = hold; dirty_tags = 1; }   /* on its page: the panel's sound's HOLD */
-            else np = PG_ARP;
+        {   /* (Rick Wright 0.4) ARP as designed: a press turns the sound's arpeggiator on / off (the mode it had, UP the
+             * first time); held half a second: its page (MODE, RATE, OCTAVES, GATE; SEL there: HOLD) */
+            static uint32_t arp_down, arp_t;
+            static uint8_t arp_was[NTRK];
+            if (b & (1u << BTN_ARP)) { arp_down = 1; arp_t = fm1_ms; }
+            if (arp_down && fm1_ms - arp_t >= 500u) { arp_down = 0; np = PG_ARP; }
+            if (rel & (1u << BTN_ARP) && arp_down) {
+                uint32_t tr = seq_trk % NTRK, was = ed_patch(P_ARP_MODE)->v[P_ARP_MODE];
+                arp_down = 0;
+                if (was) { arp_was[tr] = (uint8_t)was; set_param(P_ARP_MODE, 0); say("ARP OFF"); }
+                else { set_param(P_ARP_MODE, arp_was[tr] ? arp_was[tr] : 1); say("ARP ON"); }
+                dirty_tags = dirty_hdr = dirty_page = 1;
+            }
         }
         if (b & (1u << BTN_PLAY)) {             /* start from step 1 / stop (a take ends with it) */
             if (ctl_seq_run) { ctl_seq_run = 0; rec = REC_OFF; rec_wait = 0; }   /* (the stop ends REC, armed too: the pads start / stop again) */
@@ -2807,7 +2845,24 @@ static void app_main(void)
         } else if (e && page == PG_BROWSER) browser_turn(e);   /* the browser: the next sound, heard at once */
         else if (e) browser_open(e);            /* anywhere else: PRESETS opens the browser */
         if ((e = link_enc_take(ENC_ALGORITHM)) != 0) {   /* ALGORITHM: the track A-D (as sloopDX) */
-            if (page == PG_BROWSER && !layer) browser_turn(e > 0 ? 8 : -8);   /* (the browser: eight at a time) */
+            if (page == PG_PERFORM && !layer) {  /* (Rick Wright 0.4) the play page, as designed: the ENGINE - STRINGS > LEAD >
+                                                 * POLY (the design's ORGAN, SEQUENCE and PAD are not engines yet; POLY has the
+                                                 * Pad's place). An engine left keeps its three knobs for the way back */
+                static const uint8_t ORDER[NENGINE] = {ENG_STRINGS, ENG_LEAD, ENG_CLASSIC};
+                static uint8_t keep[NTRK][NENGINE][3], keep_ok[NTRK], keep_prog[NTRK];
+                patch_t *d = ed_patch(P_ENGINE);
+                uint32_t tr = seq_trk % NTRK, was = patch_engine(d->v), at = 0, to, j;
+                while (at < NENGINE - 1u && ORDER[at] != was) at++;
+                to = ORDER[(at + (e > 0 ? 1u : NENGINE - 1u)) % NENGINE];
+                if (keep_prog[tr] != (uint8_t)ed_prog()) { keep_prog[tr] = (uint8_t)ed_prog(); keep_ok[tr] = 0; }
+                for (j = 0; j < 3u; j++) keep[tr][was][j] = d->v[P_X1 + j];
+                keep_ok[tr] |= (uint8_t)(1u << was);
+                set_param(P_ENGINE, (int32_t)to);
+                if (keep_ok[tr] >> to & 1u) for (j = 0; j < 3u; j++) d->v[P_X1 + j] = keep[tr][to][j];
+                say(to == ENG_CLASSIC ? "ENGINE: POLY" : to == ENG_LEAD ? "ENGINE: LEAD" : "ENGINE: STRINGS");
+                dirty_hdr = dirty_tags = dirty_page = 1;
+            }
+            else if (page == PG_BROWSER && !layer) browser_turn(e > 0 ? 8 : -8);   /* (the browser: eight at a time) */
             else if (page == PG_SAVE && !layer) { sv_field = 1; sv_cur = (uint32_t)clampi((int32_t)sv_cur + (e > 0 ? 1 : -1), 0, PATCH_NAME - 1); }
             else trk_select((uint32_t)clampi((int32_t)seq_trk + (e > 0 ? 1 : -1), 0, NTRK - 1));
         }
@@ -2818,7 +2873,8 @@ static void app_main(void)
             if (is_seq_page(page) && seq_view == SV_SLOTS && !layer) {   /* MEMORY: SELECT = the action */
                 mem_turn(e, 1);
                 dirty_page = dirty_steps = 1;
-            } else if (page == PG_BROWSER && !layer) browser_bank(e);   /* (Rick Wright 0.2) the browser: the bank */
+            } else if (page == PG_PERFORM && !layer) trk_select((uint32_t)clampi((int32_t)seq_trk + (e > 0 ? 1 : -1), 0, NTRK - 1));   /* (Rick Wright 0.4) the play page: the track A-D (ALGORITHM has the engine there) */
+            else if (page == PG_BROWSER && !layer) browser_bank(e);   /* (Rick Wright 0.2) the browser: the bank */
             else if (page == PG_SAVE && !layer) save_turn(e > 0 ? 1 : -1);   /* the save dialog: the slot, the character */
             else if (is_seq_page(page) && SV_ENTRY(seq_view) && !layer) {
                 if (len) {
@@ -2843,6 +2899,7 @@ static void app_main(void)
             int32_t p = page_param(page, k);
             if ((e = link_enc_take(ENC_KNOB1 + k)) == 0) continue;
             if (e > 1 || e < -1) e *= 3;        /* a fast turn goes further */
+            ui_knob_t = fm1_ms | 1u; ui_knob_k = k;   /* (0.4) the spectrum rule answers */
             if (page == PG_MIXER && !layer) {  /* the mixer: track k's LEVEL / PAN / SEND */
                 if (mix_row == 6u) {            /* (VIBE) MASTER */
                     if (k == 0) set.m_vol = (uint8_t)clampi((int32_t)set.m_vol + e, 0, 127);
@@ -2974,7 +3031,7 @@ static void app_main(void)
         fm1_led_key(BTN_EDIT, page >= PG_ENGINE && page <= PG_FILTER2);
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
-        fm1_led_key(BTN_FX, page >= PG_DELAY && page <= PG_DRIVE);
+        fm1_led_key(BTN_FX, page >= PG_DELAY && page <= PG_CHORUS);
         fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_SCALE);
         fm1_led_key(BTN_SAVE, (is_seq_page(page) && seq_view == SV_SLOTS) || pend_slot || page == PG_SAVE);
 #if BOARD_SMK37

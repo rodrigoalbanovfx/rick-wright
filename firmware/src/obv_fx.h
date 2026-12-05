@@ -213,6 +213,7 @@ static void drive_process(int32_t *out, const int32_t *vs, uint32_t n)
 static volatile uint8_t ctl_m_vol = 100, ctl_m_dj = 64, ctl_m_drive, ctl_m_comp;   /* (main loop writes) volume (100 =
                                                  * unity), DJ filter (64 off, below LP, above HP), drive, compressor */
 static volatile uint32_t ui_out_peak;           /* the output's peak, for the MASTER row's meter (the UI takes it) */
+static volatile uint32_t ui_prism_peak;         /* (Rick Wright 0.4) the same for the play page's prism: one compare per call */
 static svf_coef_t m_c;
 static svf_state_t m_fl, m_fr;
 static int32_t m_dj_was = 0x7FFF, m_env, m_g = 1 << 14;   /* m_env: the level follower Q23; m_g: the gain now, Q14 */
@@ -282,6 +283,7 @@ static void master_process(int32_t *out, uint32_t n)
         }
     }
     if (pk > ui_out_peak) ui_out_peak = pk;
+    if (pk > ui_prism_peak) ui_prism_peak = pk;
 }
 
 static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const int32_t *rs, uint32_t n)

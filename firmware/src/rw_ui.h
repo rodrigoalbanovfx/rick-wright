@@ -7,7 +7,8 @@
  *   0..51     the header: the title (FONT_L, the engine's colour), the sound's name, a tag on the right, the spectrum
  *   52..187   four cards, 120 x 68 each: "1 LABEL", the value (FONT_L; FONT_S when it is longer than six characters),
  *             the unit in the accent. A card is one strip of its own: a knob turned sends 8,160 pixels, not a page
- *   188..219  the band: the engine's motif, or two lines of text (the meter, the effects' mixes, a layer's hints)
+ *   188..219  the band: graphs of the sound's values (0.4, rw_curves.h), or two lines of text (the meter, a layer's
+ *             hints)
  *   220..239  the footer: a rule and one centred line (a hint, the state, a message for 1.5 s)
  * The browser, the save dialog and the splash draw the design's own scenes in strips of at most 120 rows through
  * cv_oy, so a scene is written once in screen coordinates. obervave.c decides what is drawn and when; every strip is
@@ -61,13 +62,64 @@ static void rw_ring(int32_t cx, int32_t cy, int32_t r, uint16_t c)
     }
 }
 
-static void rw_header(const char *title, uint16_t tc, const char *sub, const char *tag)
+/* ---- (0.4) the prism takes part.
+ * The play page's header has the splash's prism small at its right (64 x 28 at 168, 3): the beam in, the triangle,
+ * and six rays whose length and spread follow the output's level (0 = silence: no rays, the beam dark; 6 = full).
+ * It is a strip of its own: a change of level sends 1,792 pixels (2.4 ms of SPI), at most ten times a second. */
+#define RW_PRISM_X 168
+#define RW_PRISM_Y 3
+#define RW_PRISM_W 64
+#define RW_PRISM_H 28
+static void rw_prism_scene(int32_t ox, int32_t oy, int32_t level)
+{
+    int32_t i, len = level * 5;
+    uint16_t c = level ? RW_CREAM : RW_MUTED;
+    cv_line(ox, oy + 17, ox + 21, oy + 13, level ? RW_CREAM : RW_RULE);
+    if (level) cv_line(ox + 22, oy + 13, ox + 32, oy + 13, RW_RULE);
+    cv_line(ox + 27, oy + 1, ox + 15, oy + 25, c);
+    cv_line(ox + 15, oy + 25, ox + 39, oy + 25, c);
+    cv_line(ox + 39, oy + 25, ox + 27, oy + 1, c);
+    for (i = 0; i < 6 && level; i++)
+        cv_line(ox + 34, oy + 13 + (i > 2), ox + 33 + len, oy + 14 + len / 10 + ((2 * i - 5) * len) / 14, RW_SPECTRUM[i]);
+}
+static void rw_prism(int32_t level)
+{
+    cv_begin(RW_PRISM_W, RW_PRISM_H, C_BLACK);
+    rw_prism_scene(0, 0, level);
+    cv_blit(RW_PRISM_X, RW_PRISM_Y);
+}
+
+static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
+{
+    return (uint16_t)(((c >> 11) * q8 >> 8) << 11 | (((c >> 5) & 63u) * q8 >> 8) << 5 | ((c & 31u) * q8 >> 8));
+}
+/* The spectrum rule under the header answers a knob: the segment of the card's colour swells to four rows, the knob's
+ * quarter of it (1 2 3 4, left to right) turns cream, the other five colours step back; then it fades in three steps
+ * (level 3, 2, 1; 0 = at rest). The rule alone is a strip of 240 x 4: 960 pixels, 1.3 ms of SPI per step. seg -1: no
+ * segment has the card's colour (cream, grey): the rule stays at rest */
+static void rw_rule(int32_t seg, uint32_t knob, uint32_t level)
+{
+    static const uint16_t DIM[4] = {256, 208, 160, 112};
+    int32_t i;
+    if (seg < 0) level = 0;
+    cv_begin(240, 4, C_BLACK);
+    for (i = 0; i < 6; i++) {
+        if (level && i == seg) cv_rect(i * 40, 0, 40, level > 1u ? 4 : 3, RW_SPECTRUM[i]);
+        else cv_rect(i * 40, 0, 40, 2, level ? rw_dim(RW_SPECTRUM[i], DIM[level & 3u]) : RW_SPECTRUM[i]);
+    }
+    if (level > 1u) cv_rect(seg * 40 + (int32_t)(knob & 3u) * 10, 0, 10, 4, RW_CREAM);
+    cv_blit(0, 48);
+}
+
+/* prism: -1 none, else the level its rays show (the play page) */
+static void rw_header(const char *title, uint16_t tc, const char *sub, const char *tag, int32_t prism)
 {
     uint32_t i;
     cv_begin(240, 52, C_BLACK);
     cv_text(12, 2, &FONT_L, title, tc);
     cv_text(12, 32, &FONT_S, sub, RW_CREAM);
     if (tag && tag[0]) cv_text(228 - text_w(&FONT_S, tag), 32, &FONT_S, tag, RW_MUTED);
+    if (prism >= 0) rw_prism_scene(RW_PRISM_X, RW_PRISM_Y, prism);
     for (i = 0; i < 6u; i++) cv_rect((int32_t)i * 40, 48, 40, 2, RW_SPECTRUM[i]);
     cv_blit(0, 0);
 }
@@ -98,45 +150,6 @@ static void rw_band(const char *l1, uint16_t c1, const char *l2, uint16_t c2)
     cv_begin(240, 32, C_BLACK);
     if (l2) { rw_centre(0, &FONT_S, l1, c1); rw_centre(16, &FONT_S, l2, c2); }
     else cv_text(12, 11, &FONT_S, l1, c1);
-    cv_blit(0, 188);
-}
-
-/* the band on the effects' pages: the three mixes, each in its effect's colour */
-static void rw_band3(const char *a, const char *b, const char *c)
-{
-    cv_begin(240, 32, C_BLACK);
-    cv_text(12, 11, &FONT_S, a, RW_ORANGE);
-    cv_text(88, 11, &FONT_S, b, RW_BLUE);
-    cv_text(164, 11, &FONT_S, c, RW_VIOLET);
-    cv_blit(0, 188);
-}
-
-/* the band as the engine's motif (screen rows 196..216): three slow waves for the strings, a filter contour for the
- * lead, a ring between two rules for the poly voice */
-static void rw_motif(uint32_t eng, uint16_t accent)
-{
-    cv_begin(240, 32, C_BLACK);
-    cv_oy = -188;
-    if (eng == ENG_STRINGS) {
-        int32_t j, x;
-        for (j = 0; j < 3; j++) {
-            int32_t px = 0, py = 0;
-            for (x = 12; x < 229; x += 4) {     /* y = 203 + 4 sin((x - 12) / 30 + 0.8 j), in 5 degree steps */
-                int32_t deg = (x - 12) * 191 / 100 + j * 46, y = 203 + ((4 * COS_Q8[((deg + 270) / 5) % 72] + 128) >> 8);
-                if (x > 12) cv_line(px, py, x, y, j == 1 ? accent : RW_RULE);
-                px = x; py = y;
-            }
-        }
-    } else if (eng == ENG_LEAD) {
-        static const int16_t P[12] = {12, 212, 12, 196, 50, 204, 113, 204, 136, 215, 227, 215};
-        rw_polyline(P, 6, accent);
-    } else {
-        rw_ring(120, 204, 7, accent);
-        rw_ring(120, 204, 13, RW_RULE);
-        cv_line(12, 204, 95, 204, RW_RULE);
-        cv_line(145, 204, 227, 204, RW_RULE);
-    }
-    cv_oy = 0;
     cv_blit(0, 188);
 }
 

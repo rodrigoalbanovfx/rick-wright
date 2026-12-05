@@ -1,5 +1,35 @@
 # Changelog
 
+## Rick Wright 0.4 – 2026-12-05
+
+Still a build for one unit. The panel as the design has it, the sound's own curves on the screen, the prism at work.
+No sound changes: the audio is bit for bit 0.3.1's.
+
+- **Curves under the cards** (`firmware/src/rw_curves.h`): the band under the four cards is drawn from the sound's
+  actual values and follows the knob. The envelope with its real times and sustain; the filter's response at its
+  cutoff, resonance and type (the ladder and the two-pole as the engine computes them); the LFO's wave at its rate
+  over a window whose length is written beside it; the glide; the oscillators and their sum; the detune's beat; the
+  unison's voices; the strings' 8' + 4' wave and the ensemble's three taps; the drive's transfer curve; the
+  arpeggio's steps; the echo's repeats at the tempo with their feedback; the reverb's tail with its damping; the
+  chorus's sweep. One strip of 7,680 pixels (10.2 ms of SPI), sent only when a value it shows changed, never in the
+  same pass as a card and at most 15 times a second; all of it in the main loop.
+- **The prism takes part.** The spectrum rule under the header answers a knob: the segment of the card's colour
+  swells, the knob's quarter of it turns cream, the other colours step back, and it fades in half a second (960
+  pixels a step). The play page has the prism small in its header: the rays' length and spread follow the output's
+  level (1,792 pixels a change, at most ten a second, nothing while the level holds).
+- **The panel as designed** (`ui/rick_wright/UI_NOTES.md`):
+  - play page: **ALGORITHM = the engine** (STRINGS > LEAD > POLY; an engine left keeps its three knobs for the way
+    back); the track A-D moved to **SELECT** there (elsewhere ALGORITHM still picks the track, SELECT the tempo);
+  - **FX** steps through ECHO > REVERB > CHORUS only; the drive send's page moved to **GLO** (GLOBAL > CLOCK >
+    OUTPUT > SCALE > DRIVE);
+  - the effects' cards in the design's order: ECHO = TIME, FEEDBACK, MIX, TONE; REVERB = SIZE, DAMPING, MIX,
+    PREDELAY;
+  - **ARP** pressed turns the sound's arpeggiator on / off (the mode it had; UP the first time). Held half a second:
+    its page. HOLD is SEL on that page (it was ARP pressed again);
+  - **OCT** reaches -3 .. +3 (it was +-2).
+  What the hardware or the engines cannot do yet, and what stands in: PHASE2C_REPORT.md.
+- Identity `FM-1_4304`, package `rick-wright-0.4.fwsc`.
+
 ## Rick Wright 0.3.1 – 2026-12-05
 
 Four VOLUMEs, by ear on the unit; nothing else.
