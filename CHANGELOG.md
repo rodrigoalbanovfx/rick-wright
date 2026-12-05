@@ -1,5 +1,28 @@
 # Changelog
 
+## Rick Wright 0.2 – 2026-12-05
+
+Still a build for one unit, not a release.
+
+- **The Rick Wright screen** (the design in `ui/rick_wright`, drawn by the firmware): a prism splash; play pages per
+  engine (STRINGS: ATTACK, RELEASE, TONE, ENSEMBLE; LEAD: CUTOFF, RESONANCE, GLIDE, DRIVE; POLY: ATTACK, RELEASE,
+  CUTOFF, DETUNE) as four value cards with units; EFFECTS pages (ECHO, REVERB, CHORUS, DRIVE) with the three mixes
+  always in sight; GLOBAL (MIDI CH, TUNING in Hz, the render meter, the version) and a new CLOCK page (TEMPO, CLICK,
+  SYNC); a **preset browser** (PRESETS turned, or SELECT on the play page: the sound under the keys is the one shown;
+  SELECT keeps it, HOME brings the old one back; SELECT knob = bank, ALGORITHM = eight at a time) and a **save
+  dialog** (SAVE tapped: destination in the user's bank, name; SAVE again stores, HOME cancels). OberVave's panel
+  (the 7-segment number, the round knobs, the scope, the voice LEDs) is gone; its sequencer, mixer and MEMORY views
+  stay in their layout, in the new colours. MEMORY is now reached from the sequencer (SEQ, then SAVE).
+- **The bank is Rick Wright's**: 48 programs in two banks (DAWN, PRISM) on LEAD, STRINGS and the poly voice, named
+  after Pink Floyd songs; 49-99 are the user's. No OberVave or VIBE program is left. Pattern 8, until saved over, is
+  a two-bar demo of our own.
+- **STRINGS plays every held key** (0.1 stopped at twelve): one bank of twelve master phases per track, the keys
+  share it. Its keys light the key LEDs.
+- Screen strips are sent only when their content changed (a knob turned: one card, 11 ms of SPI); all of it in the
+  main loop, never in the audio interrupt.
+- Identity `FM-1_4302`, package `rick-wright-0.2.fwsc`. The SMK-37 build is switched off (`#error`): its panel code
+  was not brought over to the new screen.
+
 ## Rick Wright 0.1 – 2026-12-05
 
 The fork's first build (from OberVave 3.6.1, below): a measurement build for one unit, not a release.

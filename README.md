@@ -4,20 +4,30 @@
 forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by zvenson (whose README follows, unchanged, below
 the line: the platform, the four tracks, the mixer, the sequencer and the effects are still OberVave's).
 
-Status: **0.1, a measurement build.** It is OberVave 3.6.1 with:
+Status: **0.2, a build for one unit.** On OberVave 3.6.1's platform it has:
 
-- **one engine per track** (EDIT's first page, ENGINE): `CLASSIC` (OberVave's poly voice), `LEAD` (a Minimoog-style
-  mono lead: three oscillators, the ladder filter, glide, feedback; `firmware/src/rw_lead.h`) and `STRINGS` (a
-  Solina-style divide-down string ensemble with a three-tap ensemble chorus; `firmware/src/rw_strings.h`).
-  Programs 1-4 are their first sounds. Organ, Sequence, Pad and the new effects are not there yet;
-- **a render meter** on the GLOBAL page (GLO): the last audio half's render time and its share of the 5,804 us
-  block, the mean, the maximum of the last 2 s, the peak, deadline misses. SELECT on that page resets it;
-- its **own package identity** (`FM-1_43XY`; this build `FM-1_4301`) and its **own storage tags**: programs, patterns
+- **its own screen** (`firmware/src/rw_ui.h`): black, cream values in the large font, one colour per engine, a
+  six-colour rule under the header. A splash, play pages of four cards per engine, EFFECTS, GLOBAL, CLOCK, a preset
+  browser that previews under the keys, a save dialog. The sequencer, the mixer and MEMORY are OberVave's views in
+  the new colours;
+- **one engine per track** (EDIT's first page, ENGINE): `LEAD` (a Minimoog-style mono lead: three oscillators, the
+  ladder filter, glide, feedback; `firmware/src/rw_lead.h`), `STRINGS` (a Solina-style divide-down string ensemble,
+  every held key sounds, with a three-tap ensemble chorus; `firmware/src/rw_strings.h`) and `CLASSIC` (OberVave's
+  poly voice, shown as POLY). Organ, Sequence, Pad and the new effects are not there yet;
+- **its own bank**: 48 programs named after Pink Floyd songs (`firmware/src/obv_patches.h`), none of OberVave's;
+- **a render meter** on the GLOBAL page (GLO): the largest render time of the last 2 s as a share of the 5,804 us
+  block, the last block, the mean, the peak, deadline misses. SELECT on that page resets it;
+- its **own package identity** (`FM-1_43XY`; this build `FM-1_4302`) and its **own storage tags**: programs, patterns
   and settings saved by OberVave (or Dinghy) are not read; each region starts empty and is overwritten at the first
   save. Back up first if the unit holds OberVave data you want (OberVave's backup page, with OberVave installed).
 
-Build: `tools/build.py --release 0.1 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
-`build/rick-wright-0.1.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
+The panel in short: **HOME** the play page (again: the mixer); **PRESETS** or **SELECT** the browser; **SAVE** the
+save dialog; **EDIT / ENV / LFO / ARP** the sound's pages; **FX** the effects; **GLO** GLOBAL, CLOCK, OUTPUT, SCALE;
+**SEQ** the sequencer (there, SAVE = MEMORY); **ALGORITHM** the track A-D. A button held is a layer, as OberVave's.
+FM-1 only: the SMK-37 Pro build is switched off in this version.
+
+Build: `tools/build.py --release 0.2 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
+`build/rick-wright-0.2.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
 
 ---
 
