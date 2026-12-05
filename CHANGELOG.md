@@ -1,5 +1,19 @@
 # Changelog
 
+## Rick Wright 0.3.1 – 2026-12-05
+
+Four VOLUMEs, by ear on the unit; nothing else.
+
+- CIRRUS MIN 111 -> 119, OBSCURED 108 -> 116, SAUCERFUL 117 -> 123: by ear they were well under the bank. The meter
+  had passed them for two reasons: BS.1770's weighting is flat in the lows where the ear is not (A-weighted they
+  stood 6-9 dB under WELCOME), and the pads were measured on chords of four while a single key is 5-6 dB less.
+  They are dark sounds under the same peak ceiling as a bright lead, so the rest of the way is not a matter of
+  VOLUME: chords of three and more now lean on the track's soft stage.
+- HIGH HOPES 109 -> 102: one hard key passed the knee of the track's soft stage (1.4 dB), a chord of four its
+  ceiling by 5.6 dB, and a bell shows that at once. Now one key and two hard keys stay under the knee (3 dB to
+  spare on one), and a chord of four only touches the ceiling.
+- Identity `FM-1_4303` still, version text `0.3.1`, package `rick-wright-0.3.1.fwsc`.
+
 ## Rick Wright 0.3 – 2026-12-05
 
 Still a build for one unit, not a release. After the first hour on the real FM-1 with 0.2.

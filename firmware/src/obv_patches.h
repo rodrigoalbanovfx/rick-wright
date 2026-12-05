@@ -15,7 +15,9 @@
  * for the very first start, when track A's sound sets them.
  *
  * (0.3) Every VOLUME here was set by measurement (ITU-R BS.1770 loudness of a phrase, the peak under program 5's):
- * the bank plays at one loudness, WELCOME's. See PHASE2B_REPORT.md; change a sound, then balance it again. */
+ * the bank plays at one loudness, WELCOME's. See PHASE2B_REPORT.md; change a sound, then balance it again.
+ * (0.3.1) Four set by ear on the unit instead: SAUCERFUL, OBSCURED and CIRRUS MIN up (dark sounds read too loud on
+ * that meter), HIGH HOPES down until one hard key stays under the track stage's knee. */
 #define X 255
 #define LEAD(o3, tune, fb) P_ENGINE, ENG_LEAD, P_X1, (o3), P_X2, (tune), P_X3, (fb)
 #define STRINGS(ft8, ft4, ens) P_ENGINE, ENG_STRINGS, P_X1, (ft8), P_X2, (ft4), P_X3, (ens)
@@ -115,7 +117,7 @@ static const uint8_t PF_ASTRONOMY[] = {P_O1_WAVE, W_BOTH, P_O1_PW, 50, P_O1_LVL,
     P_LFO_SHAPE, L_TRI, P_LFO_RATE, 100, P_LFO_PHASE, LP_SYNC, P_LFO_PITCH, 22, P_LFO_AMP, 20, P_VINTAGE, 20, P_SPREAD, 40, P_VOLUME, 95, X};
 /* 17 SAUCERFUL (STRINGS): the 8' register alone, dark and slow - a choir of reeds for long chords */
 static const uint8_t PF_SAUCERFUL[] = {STRINGS(124, 0, 110),
-    P_CUTOFF, 72, P_AA, 84, P_AR, 92, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 117, X};
+    P_CUTOFF, 72, P_AA, 84, P_AR, 92, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 123, X};
 /* 18 ATOM HEART (poly): a brass section - two saws, the filter opening on the attack, vibrato late in the note */
 static const uint8_t PF_ATOM_HEART[] = {P_O1_WAVE, W_SAW, P_O1_LVL, 110, P_O2_WAVE, W_SAW, P_O2_LVL, 104, P_O2_FINE, 72,
     P_FTYPE, F_LP24, P_CUTOFF, 50, P_RESO, 12, P_FENV_AMT, 106, P_KEYTRK, 60, P_FA, 52, P_FD, 78, P_FS, 50, P_FR, 60,
@@ -140,7 +142,7 @@ static const uint8_t PF_MAROONED[] = {LEAD(0, 0, 0),
 /* 22 HIGH HOPES (poly): a bell - cross-modulation for the clang, no sustain, a long ring */
 static const uint8_t PF_HIGH_HOPES[] = {P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 100, P_O2_WAVE, W_SAW, P_O2_SEMI, 41, P_O2_LVL, 30,
     P_XMOD, 85, P_FTYPE, F_LP12, P_CUTOFF, 104, P_RESO, 5, P_FENV_AMT, 90, P_KEYTRK, 100, P_FA, 0, P_FD, 92, P_FS, 0, P_FR, 90,
-    P_AA, 0, P_AD, 100, P_AS, 0, P_AR, 96, P_VEL_FLT, 60, P_VEL_AMP, 80, P_VINTAGE, 20, P_SPREAD, 80, P_VOLUME, 109, X};
+    P_AA, 0, P_AD, 100, P_AS, 0, P_AR, 96, P_VEL_FLT, 60, P_VEL_AMP, 80, P_VINTAGE, 20, P_SPREAD, 80, P_VOLUME, 102, X};
 /* 23 WEARING (LEAD): a reed - a narrow pulse over a quiet saw, the breath in the velocity, vibrato late */
 static const uint8_t PF_WEARING[] = {LEAD(40, 10, 10),
     P_O1_WAVE, W_PLS, P_O1_PW, 30, P_O1_LVL, 110, P_O2_WAVE, W_SAW, P_O2_LVL, 60, P_O2_SEMI, 24, P_O2_FINE, 66,
@@ -158,12 +160,12 @@ static const uint8_t PF_SORROW[] = {P_MODE, M_UNISON, P_UNI_N, 6, P_UNI_DET, 44,
 static const uint8_t PF_OBSCURED[] = {P_MODE, M_UNISON, P_UNI_N, 4, P_UNI_DET, 30, P_O1_WAVE, W_SAW, P_O1_LVL, 110,
     P_O2_WAVE, W_PLS, P_O2_PW, 40, P_O2_SEMI, 12, P_O2_LVL, 90, P_FTYPE, F_LP24, P_CUTOFF, 44, P_RESO, 40, P_FENV_AMT, 64,
     P_KEYTRK, 50, P_LFO_SHAPE, L_SQR, P_LFO_RATE, 84, P_LFO_PHASE, LP_SYNC, P_LFO_FLT, 50,
-    P_AA, 60, P_AD, 70, P_AS, 127, P_AR, 100, P_VEL_FLT, 0, P_VEL_AMP, 20, P_VINTAGE, 70, P_SPREAD, 110, P_VOLUME, 108, X};
+    P_AA, 60, P_AD, 70, P_AS, 127, P_AR, 100, P_VEL_FLT, 0, P_VEL_AMP, 20, P_VINTAGE, 70, P_SPREAD, 110, P_VOLUME, 116, X};
 /* 26 CIRRUS MIN (poly): a quiet organ pad - squares an octave apart behind a closed filter, hardly moving */
 static const uint8_t PF_CIRRUS_MIN[] = {P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 100, P_O2_WAVE, W_PLS, P_O2_PW, 64, P_O2_SEMI, 36,
     P_O2_LVL, 50, P_O2_FINE, 66, P_FTYPE, F_LP24, P_CUTOFF, 58, P_RESO, 0, P_FENV_AMT, 64, P_KEYTRK, 70,
     P_AA, 44, P_AD, 64, P_AS, 127, P_AR, 80, P_VEL_FLT, 0, P_VEL_AMP, 0,
-    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 92, P_LFO_PHASE, LP_FREE, P_LFO_PITCH, 5, P_LFO_AMP, 8, P_VINTAGE, 30, P_SPREAD, 90, P_VOLUME, 111, X};
+    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 92, P_LFO_PHASE, LP_FREE, P_LFO_PITCH, 5, P_LFO_AMP, 8, P_VINTAGE, 30, P_SPREAD, 90, P_VOLUME, 119, X};
 /* 27 CAREFUL AX (poly): the thin organ - very narrow pulses through a high-pass, a nervous vibrato */
 static const uint8_t PF_CAREFUL_AX[] = {P_O1_WAVE, W_PLS, P_O1_PW, 18, P_O1_LVL, 100, P_O2_WAVE, W_PLS, P_O2_PW, 18, P_O2_SEMI, 36,
     P_O2_LVL, 60, P_O2_FINE, 64, P_FTYPE, F_HP12, P_CUTOFF, 50, P_RESO, 10, P_FENV_AMT, 64, P_KEYTRK, 64,
