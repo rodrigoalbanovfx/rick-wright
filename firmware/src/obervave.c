@@ -52,16 +52,24 @@ static volatile uint32_t mt_last, mt_max, mt_avg, mt_peak, mt_over, mt_near, mt_
 #define AU_XRUN 0u
 #define AU_LATE 0u
 #define AU_ISR_MAX 0u
+#define au_meter_reset() ((void)0)
+#ifdef HOST_US                                  /* (a host build that brings a microsecond clock: the meter runs there too) */
+#define MT_T0() HOST_US()
+#define MT_US(t0) (HOST_US() - (t0))
+#endif
+#else
+#define MT_T0() fm1_ticks()
+#define MT_US(t0) ((fm1_ticks() - (t0)) / FM1_TICKS_PER_US)
 #endif
 static void app_audio(int32_t *out, uint32_t n)
 {
-#ifndef OBV_HOST
+#ifdef MT_T0
     static uint32_t w_max, w_prev, w_sum, w_n;
-    uint32_t t0 = fm1_ticks(), us;
+    uint32_t t0 = MT_T0(), us;
 #endif
     engine_audio(out, n);
-#ifndef OBV_HOST
-    us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+#ifdef MT_T0
+    us = MT_US(t0);
     if (mt_reset) { mt_reset = 0; mt_peak = mt_over = mt_near = 0; w_max = w_prev = w_sum = w_n = 0; au_meter_reset(); }
     ui_render_us = mt_last = us;
     if (us > w_max) w_max = us;
