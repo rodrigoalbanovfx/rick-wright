@@ -98,9 +98,6 @@ static volatile uint32_t ctl_arp_restart, ctl_panic;
 static volatile int32_t ui_vlevel[NV];          /* each voice's amp envelope, Q15 */
 static volatile uint8_t ui_vnote[NV];
 static volatile uint32_t ui_render_us, ui_arp_step;
-#define SCOPE_N 240u
-static int16_t scope[SCOPE_N];
-static volatile uint32_t scope_state, scope_stride = 4;   /* 0 idle, 1 armed, 2 running, 3 done */
 
 /* ---- the held notes (ISR): in order of pressing, physically down or held by the pedal / latch */
 static struct { uint8_t note, vel, phys; } held[NPART][NHELD];   /* per sound: its keys */
@@ -173,6 +170,8 @@ static inline uint32_t part_mode(uint32_t part)
 static void str_note_on(uint32_t p, uint32_t note, uint32_t vel);   /* the STRINGS engine: its own keys (rw_strings.h) */
 static void str_note_off(uint32_t p, uint32_t note);
 static void str_release_part(uint32_t p);
+static void str_key_up(uint32_t p, uint32_t note);
+static void str_sustain_up(uint32_t p);
 static int str_quiet(void);
 
 static int part_grouped(uint32_t part)
@@ -506,6 +505,7 @@ static void ev_note_off(uint32_t p, uint32_t note)
     uint32_t i;
     for (i = 0; i < nheld[p]; i++)
         if (held[p][i].note == note) held[p][i].phys = 0;
+    str_key_up(p, note);                        /* (Rick Wright) STRINGS knows its own keys: more than NHELD may be down */
     if (part_sus(p)) return;                    /* the pedal / its HOLD keeps it */
     held_remove(p, note);
     if (pt[p].p->v[P_ARP_MODE] != A_OFF) return;
@@ -523,6 +523,7 @@ static void ev_sustain_up(uint32_t p)           /* the pedal / its HOLD let go: 
         nheld[p] = j;
         if (pt[p].p->v[P_ARP_MODE] != A_OFF) return;
         for (i = 0; i < ng; i++) voice_release(p, gone[i], 0);
+        str_sustain_up(p);                      /* (Rick Wright) and the STRINGS keys the list of NHELD no longer had */
     }
 }
 
@@ -802,8 +803,6 @@ static int32_t mix_g[NPART];                    /* the level as it moves (Q12, s
 static void engine_audio(int32_t *out, uint32_t n)
 {
     uint32_t b, v, i, p, used = 0;
-    static int32_t sc_prev;
-    static uint32_t sc_i, sc_sub;
     fx_block(&live, tempo_quarter());           /* (the delay: not each beat's phase correction, its tape slew would wobble) */
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (p = 0; p < NPART; p++)
@@ -857,17 +856,8 @@ static void engine_audio(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
         int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
         int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
-        int32_t m = (l + r) >> 1;
         out[2u * i] = l;
         out[2u * i + 1u] = r;
-        if (scope_state == 1u) {                /* armed: wait for a rising zero crossing */
-            if (sc_prev < 0 && m >= 0) { scope_state = 2; sc_i = 0; sc_sub = 0; }
-        } else if (scope_state == 2u) {
-            if (!sc_sub++) scope[sc_i++] = (int16_t)m;
-            if (sc_sub >= scope_stride) sc_sub = 0;
-            if (sc_i >= SCOPE_N) scope_state = 3;
-        }
-        sc_prev = m;
     }
     for (i = 0; i < n; i++) {                   /* the sends at the output's scale (the effects work after the output stage) */
         snd_c[i] = sat16((clampi(snd_c[i], -262144, 262143) >> 2) * vol_q12 >> 10);

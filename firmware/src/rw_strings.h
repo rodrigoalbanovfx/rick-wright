@@ -1,13 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Rodrigo Albano
  * Rick Wright - the STRINGS engine: a string ensemble in the manner of the Solina / ARP String Ensemble, written
- * from scratch (it uses obv_dsp.h's pitch table and obv_engine.h's envelope, Copyright (C) 2026 zvenson).
+ * from scratch (it uses obv_dsp.h's pitch table and obv_engine.h's envelope tables, Copyright (C) 2026 zvenson).
  *
- *   divide-down      twelve master oscillators (one per pitch class) per track; every key is one of them shifted by
- *                    octaves, so all the octaves of a note are phase-locked, as on a top-octave divider board. A key
- *                    costs two sawtooths (8' and 4', levels X1 and X2), anti-aliased with a two-sample polyBLEP
- *   keying           paraphonic: each key has its own attack / release envelope (the patch's AMP ENV attack and
- *                    release), STR_KEYS keys per track at once, outside the eight shared voice cards
+ *   divide-down      twelve master oscillators (one per pitch class) per track, as a top-octave divider board. Every
+ *                    key is one of them divided by octaves, so all the octaves of a note are phase-locked, and EVERY
+ *                    key sounds: there is no voice count (0.2; 0.1 had twelve keys per track)
+ *   how it is made   the sum of all the keys' sawtooths is built as its derivative and integrated once. Between two
+ *                    wraps a sawtooth is a ramp, so the sum of them all is one ramp whose slope is known per control
+ *                    block; a wrap is a step down, added where it falls (two-sample polyBLEP). Per sample the work
+ *                    is one phase per pitch class and one integrator, whatever the number of keys; a key costs its
+ *                    envelope and two weights per control block, and its wraps. The octaves of a pitch class wrap
+ *                    together, so one test (the highest octave that sounds) finds them all
+ *   keying           paraphonic, as the original: each key has its own attack / release (the patch's AMP ENV attack
+ *                    and release), 8' and 4' registers (levels X1 and X2)
  *   tone             the sum through one 12 dB low-pass (CUTOFF) and a fixed 110 Hz high-pass
  *   ensemble         one delay line, three taps modulated by two three-phase LFOs (0.63 Hz and 6.1 Hz, the taps
  *                    120 degrees apart): the BBD chorus that makes the sound. X3 fades from dry to the three taps;
@@ -15,8 +21,8 @@
  *
  * The delay and LFO figures are the usual published description of that ensemble circuit (three bucket-brigade lines
  * of a few ms, a slow and a fast three-phase modulation), chosen by ear; nothing here is copied from another program.
- * Fixed point, integers only; the lines are int32 in .pool (1 KiB per track). */
-#define STR_KEYS 12u
+ * Fixed point, integers only; the lines are int32 in .pool (1 KiB per track), the keys 1 KiB per track in RAM. */
+#define STR_NOTES 128u
 #define STR_DLEN 256u                           /* samples, a power of two: 5.8 ms */
 #define STR_BASE_Q8 (176 << 8)                  /* the taps' rest delay: 4.0 ms */
 #define STR_SLOW_Q8 (53 << 8)                   /* +-1.2 ms at 0.63 Hz */
@@ -24,22 +30,32 @@
 #define STR_SLOW_INC 981700u                    /* per control block (CTL frames): 2^32 * 0.63 * CTL / FS */
 #define STR_FAST_INC 9505400u                   /* 6.1 Hz */
 #define STR_TAIL 20u                            /* control blocks the line rings after the last key */
+#define STR_GATE 1u                             /* strkey_t.fl: the key (or the pedal, the arp, the sequencer) holds it */
+#define STR_PHYS 2u                             /* the key itself is down (the pedal's release leaves these) */
+#define STR_ATT 4u                              /* the envelope rises (else: it holds at full, or falls with no gate) */
+#define STR_YSH 4                               /* the integrator works at 16 x the output's scale */
+#define STR_OCT 12u                             /* octaves of a pitch class (MIDI 0..127 and the 4' above) */
 
 typedef struct {
-    env_t e;
-    int32_t amp0, amp1;                         /* Q15 at the block's start and end */
-    uint32_t seq;
-    uint8_t note, vel, gate, pad;
+    int32_t level;                              /* the envelope, Q24 */
+    int16_t amp;                                /* level x velocity at the last block's end, Q15 */
+    uint8_t vel, fl;
 } strkey_t;
 typedef struct {
-    strkey_t k[STR_KEYS];
-    uint32_t top[12], inc[12];                  /* the master oscillators, kept at octave 0 (MIDI 0..11) */
+    strkey_t k[STR_NOTES];
+    uint32_t act[STR_NOTES / 32u];              /* bit n: key n sounds (held, or still falling) */
+    uint32_t top[12], inc[12], rinv[12];        /* the master oscillators at octave 0 (MIDI 0..11); rinv = 2^35 / inc */
+    uint8_t omax[12];                           /* the highest octave each may be shifted to (below ~16 kHz) */
     uint32_t lfo_s, lfo_f, w, tail;
     int32_t d[3];                               /* the taps' delays now, Q8 samples */
     int32_t lp1, lp2, hp;
+    int32_t y, yf;                              /* the integrator (leaky, 7 Hz) and its fraction (Q7) */
+    int32_t dcar, ccar, cprev, scar;            /* the last sample's step, its correction so far, the correction of the
+                                                 * one before, the last block's slope: the output runs one sample behind */
 } strpart_t;
 static strpart_t strp[NPART];
 static int32_t str_line[NPART][STR_DLEN] __attribute__((section(".pool")));
+static int32_t str_wt[12][STR_OCT];             /* (scratch, one track at a time) each divider's weight this block */
 
 /* a sine for the LFOs: the parabola through the same zeros and peaks, +-32768 */
 static inline int32_t rw_sin(uint32_t ph)
@@ -51,62 +67,52 @@ static inline int32_t rw_sin(uint32_t ph)
 static void str_note_on(uint32_t p, uint32_t note, uint32_t vel)
 {
     strpart_t *s = &strp[p];
-    uint32_t k, pick = 0, best = 0xFFFFFFFFu, score, bs = 0xFFFFFFFFu;
-    for (k = 0; k < STR_KEYS; k++) {            /* its own slot (a key struck again), an idle one, a released one, the oldest */
-        const strkey_t *q = &s->k[k];
-        if (q->note == note && (q->gate || q->e.stage != E_IDLE)) score = 0;
-        else if (q->e.stage == E_IDLE && !q->gate) score = 1;
-        else if (!q->gate) score = 2;
-        else score = 3;
-        if (score < bs || (score == bs && q->seq < best)) { bs = score; best = q->seq; pick = k; }
-    }
-    s->k[pick].note = (uint8_t)note;
-    s->k[pick].vel = (uint8_t)vel;
-    s->k[pick].gate = 1;
-    s->k[pick].seq = ++vseq;
-    s->k[pick].e.stage = E_ATT;                 /* (from the level it has: a key struck again does not click) */
+    strkey_t *q = &s->k[note & 127u];
+    q->vel = (uint8_t)vel;
+    q->fl = STR_GATE | STR_PHYS | STR_ATT;      /* (from the level it has: a key struck again does not click) */
+    s->act[(note & 127u) >> 5] |= 1u << (note & 31u);
 }
 
 static void str_note_off(uint32_t p, uint32_t note)
 {
-    uint32_t k;
-    for (k = 0; k < STR_KEYS; k++)
-        if (strp[p].k[k].gate && strp[p].k[k].note == note) strp[p].k[k].gate = 0;
+    strp[p].k[note & 127u].fl &= (uint8_t)~(STR_GATE | STR_PHYS | STR_ATT);
+}
+
+static void str_key_up(uint32_t p, uint32_t note)   /* the key went up; the pedal or HOLD may still keep the note */
+{
+    strp[p].k[note & 127u].fl &= (uint8_t)~STR_PHYS;
+}
+
+static void str_sustain_up(uint32_t p)          /* the pedal / HOLD let go: every note no key holds */
+{
+    strpart_t *s = &strp[p];
+    uint32_t n;
+    for (n = 0; n < STR_NOTES; n++)
+        if ((s->act[n >> 5] >> (n & 31u) & 1u) && !(s->k[n].fl & STR_PHYS)) s->k[n].fl &= (uint8_t)~(STR_GATE | STR_ATT);
 }
 
 static void str_release_part(uint32_t p)
 {
-    uint32_t k;
-    for (k = 0; k < STR_KEYS; k++) strp[p].k[k].gate = 0;
+    strpart_t *s = &strp[p];
+    uint32_t n;
+    for (n = 0; n < STR_NOTES; n++)
+        if (s->act[n >> 5] >> (n & 31u) & 1u) s->k[n].fl = 0;
+}
+
+static uint32_t str_keys(uint32_t p)            /* how many keys sound (the screen) */
+{
+    uint32_t n, c = 0, m;
+    for (n = 0; n < STR_NOTES / 32u; n++)
+        for (m = strp[p].act[n]; m; m &= m - 1u) c++;
+    return c;
 }
 
 static int str_quiet(void)
 {
-    uint32_t p, k;
-    for (p = 0; p < NPART; p++) {
-        if (strp[p].tail) return 0;
-        for (k = 0; k < STR_KEYS; k++)
-            if (strp[p].k[k].gate || strp[p].k[k].e.stage != E_IDLE) return 0;
-    }
+    uint32_t p;
+    for (p = 0; p < NPART; p++)
+        if (strp[p].tail || strp[p].act[0] || strp[p].act[1] || strp[p].act[2] || strp[p].act[3]) return 0;
     return 1;
-}
-
-/* one sawtooth sample at phase ph (already advanced by inc; d = inc >> 15), +-32768, with the polyBLEP of a wrap just
- * behind (ph < inc) or just ahead (ph + inc wraps): the same two corrections as obv_dsp.h's osc_event, without its
- * one-sample delay (nothing here resets a phase, so the next wrap is known) */
-static inline __attribute__((always_inline)) int32_t str_saw(uint32_t ph, uint32_t inc, uint32_t d)
-{
-    int32_t v = (int32_t)(ph >> 16) - 32768, t;
-    if (ph < inc) {
-        t = 32767 - (int32_t)(ph / d);
-        if (t < 0) t = 0;
-        v += (t * t) >> 15;
-    } else if ((uint32_t)(ph + inc) < inc) {
-        t = (int32_t)((uint32_t)(ph + inc) / d);
-        if (t > 32767) t = 32767;
-        v -= (t * t) >> 15;
-    }
-    return v;
 }
 
 /* one control block (CTL frames) of track p's strings into its bus; 0: silent, nothing added */
@@ -115,47 +121,124 @@ static int str_render(uint32_t p, int32_t *out)
     strpart_t *s = &strp[p];
     const part_t *g = &pt[p];
     const uint8_t *pv = g->p->v;
-    int32_t acc[CTL], l8, l4, velk = pv[P_VEL_AMP], mod, G, ens, gain, t[3], dd[3], *line = str_line[p];
-    uint32_t i, k, any = 0, pcs = 0, on = g->eng == ENG_STRINGS;
-    for (k = 0; k < STR_KEYS; k++)
-        if (s->k[k].gate || s->k[k].e.stage != E_IDLE) { any = 1; pcs |= 1u << (s->k[k].note % 12u); }
-    if (any) s->tail = STR_TAIL;
+    int32_t acc[CTL], drop[CTL], corr[CTL + 1u], l8, l4, velk = pv[P_VEL_AMP], mod, G, ens, gain, t[3], dd[3], *line = str_line[p];
+    int32_t jump = 0, slope = 0, ka, kr;
+    uint32_t i, k, n, wd, pcs = 0, on = g->eng == ENG_STRINGS;
+    uint16_t om[12];
+    if (s->act[0] | s->act[1] | s->act[2] | s->act[3]) s->tail = STR_TAIL;
     else if (!s->tail) return 0;
     else s->tail--;
-    for (i = 0; i < CTL; i++) acc[i] = 0;
     /* the master oscillators' pitch: bend, tune, the LFO's vibrato and the wheel's, all keys together */
     mod = g->bend8 + ctl_tune8 + ((g->lfo_val * g->lfo_pd * 24) >> 15) + ((g->lfo_val * g->wheel_q * 4) >> 15);
-    for (k = 0; k < 12u; k++)
-        if (pcs >> k & 1u) s->inc[k] = pitch_inc((int32_t)(60u + k) * 256 + (tun16[60u + k] >> 8) + mod) >> 5;
     l8 = pv[P_X1]; l8 = (l8 * l8) >> 7;
     l4 = pv[P_X2]; l4 = (l4 * l4) >> 7;
-    for (k = 0; k < STR_KEYS; k++) {
-        strkey_t *q = &s->k[k];
-        uint32_t pc, o8, o4, inc, inc8, inc4, d8, d4, ph;
-        int32_t amp0, da, velg;
-        if (!q->gate && q->e.stage == E_IDLE) continue;
-        if (!on) q->gate = 0;                   /* (the track's engine changed under a held key) */
-        env_tick(&q->e, pv[P_AA], 0, ENV_ONE, pv[P_AR], q->gate, 0);
-        velg = 32767 - ((((127 - (int32_t)q->vel) * velk) >> 7) * 258);
-        q->amp0 = q->amp1;
-        q->amp1 = (int32_t)(((int64_t)(q->e.level >> 9) * velg) >> 15);
-        amp0 = q->amp0; da = q->amp1 - q->amp0;
-        pc = q->note % 12u; o8 = q->note / 12u; o4 = o8 + 1u;
-        inc = s->inc[pc]; ph = s->top[pc];
-        while (o8 && (inc << o8) >= 0x60000000u) o8--;   /* above ~16 kHz: an octave down, as an organ folds back */
-        while (o4 && (inc << o4) >= 0x60000000u) o4--;
-        inc8 = inc << o8; inc4 = inc << o4;
-        d8 = inc8 >> 15; d4 = inc4 >> 15;
-        if (!d8 || !d4) continue;
-        for (i = 0; i < CTL; i++) {
-            int32_t m;
-            ph += inc;
-            m = (str_saw(ph << o8, inc8, d8) * l8 + str_saw(ph << o4, inc4, d4) * l4) >> 8;
-            acc[i] += (((m * (amp0 + ((da * (int32_t)i) >> 4))) >> 15) * 3) >> 2;   /* (a key: 3/4 of a poly voice; chords are many) */
+    ka = (int32_t)ENV_K_ATT[pv[P_AA]]; kr = (int32_t)ENV_K_DEC[pv[P_AR]];
+    /* the keys: each one's envelope, then its two registers into the weights of its pitch class's dividers. A level
+     * that moved is a step of the sum where the sawtooth stands now: it goes into the slope, spread over the block */
+    for (wd = 0; wd < STR_NOTES / 32u; wd++) {
+        uint32_t m = s->act[wd];
+        for (n = wd * 32u; m; m >>= 1, n++) {
+            strkey_t *q;
+            uint32_t pc, o8, o4;
+            int32_t a1, da;
+            if (!(m & 1u)) continue;
+            q = &s->k[n];
+            if (!on) q->fl = 0;                 /* (the track's engine changed under a held key) */
+            if (q->fl & STR_ATT) {              /* the envelope: obv_engine.h's attack and release curves */
+                q->level += (int32_t)(((int64_t)(ENV_ONE + (ENV_ONE * 3 >> 3) - q->level) * ka) >> 24);
+                if (q->level >= ENV_ONE) { q->level = ENV_ONE; q->fl &= (uint8_t)~STR_ATT; }
+            } else if (!(q->fl & STR_GATE)) {
+                q->level += (int32_t)(((int64_t)(0 - q->level) * kr) >> 24) - 32;
+                if (q->level < LEVEL_FLOOR) { q->level = 0; s->act[wd] &= ~(1u << (n & 31u)); }
+            }
+            a1 = ((q->level >> 9) * (32767 - ((((127 - (int32_t)q->vel) * velk) >> 7) * 258))) >> 15;
+            da = a1 - q->amp;
+            q->amp = (int16_t)a1;
+            o8 = (n * 43u) >> 9;                /* n / 12 */
+            pc = n - o8 * 12u;
+            if (!(pcs >> pc & 1u)) {            /* the first key of this pitch class: its master, its row */
+                uint32_t inc = pitch_inc((int32_t)(60u + pc) * 256 + (tun16[60u + pc] >> 8) + mod) >> 5, o = 0;
+                pcs |= 1u << pc;
+                om[pc] = 0;
+                for (k = 0; k < STR_OCT; k++) str_wt[pc][k] = 0;
+                if (inc < 4096u) inc = 4096u;
+                if (inc != s->inc[pc]) {
+                    s->inc[pc] = inc;
+                    s->rinv[pc] = 0x80000000u / (inc >> 4);
+                    while (o < STR_OCT - 1u && (inc << o) < 0x30000000u) o++;   /* above ~16 kHz: an octave down, as an organ folds back */
+                    s->omax[pc] = (uint8_t)o;
+                }
+            }
+            o4 = o8 + 1u;
+            if (o8 > s->omax[pc]) o8 = s->omax[pc];
+            if (o4 > s->omax[pc]) o4 = s->omax[pc];
+            str_wt[pc][o8] += (a1 * l8 * 3) >> 6;   /* a key at full level: 3/4 of a poly voice per register, x 16 */
+            str_wt[pc][o4] += (a1 * l4 * 3) >> 6;
+            om[pc] |= (uint16_t)(1u << o8 | 1u << o4);
+            if (da) {
+                uint32_t ph = s->top[pc];
+                jump += (((da * l8 * 3) >> 6) * (((int32_t)((ph << o8) >> 16) - 32768) >> 2)) >> 13;
+                jump += (((da * l4 * 3) >> 6) * (((int32_t)((ph << o4) >> 16) - 32768) >> 2)) >> 13;
+            }
         }
     }
-    for (k = 0; k < 12u; k++)
-        if (pcs >> k & 1u) s->top[k] += s->inc[k] * CTL;
+    for (i = 1; i < CTL; i++) drop[i] = corr[i] = 0;
+    drop[0] = 0;
+    corr[0] = s->ccar;                          /* (the last block's last sample: a wrap at this block's start still corrects it) */
+    corr[CTL] = 0;
+    /* the dividers: per pitch class one phase; where its highest sounding octave wraps, the lower ones that wrap with
+     * it are found by their bits, and the step of them all goes in at once */
+    for (k = 0; k < 12u; k++) {
+        uint32_t ph, inc, incs, lo = 0, hi = STR_OCT - 1u, o, rinv, mask;
+        int32_t suf[STR_OCT], run = 0;
+        if (!(pcs >> k & 1u) || !om[k]) continue;
+        while (!(om[k] >> lo & 1u)) lo++;
+        while (!(om[k] >> hi & 1u)) hi--;
+        inc = s->inc[k]; ph = s->top[k]; rinv = s->rinv[k];
+        for (o = hi + 1u; o-- > lo; ) {
+            int32_t w = str_wt[k][o];
+            run += 2 * w;                       /* a wrap of octave o: a step of twice its weight, with all above it */
+            suf[o] = run;
+            if (w) slope += (int32_t)(((int64_t)w * (int32_t)(inc << o)) >> 24);   /* the ramp: weight x 2 inc / 2^32, Q7 */
+        }
+        incs = inc << hi;
+        mask = 0xFFFFFFFFu >> hi;
+        for (i = 0; i < CTL; i++) {
+            ph += inc;
+            if ((uint32_t)(ph << hi) < incs) {
+                int32_t S, t15, tt, uu;
+                o = hi;
+                while (o > lo && (uint32_t)(ph << (o - 1u)) < (inc << (o - 1u))) o--;
+                S = suf[o];
+                t15 = (int32_t)((((ph & mask) >> 5) * rinv) >> 15);   /* how far past the wrap this sample is, Q15 */
+                if (t15 > 32767) t15 = 32767;
+                tt = (t15 * t15) >> 15;
+                uu = ((32767 - t15) * (32767 - t15)) >> 15;
+                drop[i] += S;
+                corr[i] -= (int32_t)(((int64_t)S * tt) >> 16);       /* the sample before: - S t^2 / 2 */
+                corr[i + 1u] += (int32_t)(((int64_t)S * uu) >> 16);  /* this one: + S (1 - t)^2 / 2 */
+            }
+        }
+        s->top[k] = ph;
+    }
+    slope += jump << 3;                         /* (the levels' steps, over CTL = 16 samples, Q7) */
+    {   /* the integrator. Sample j of this block is the one before sample j of the phases above (so its correction is
+         * whole): its ramp, its step, and the correction's change go in together, and the leak (the 7 Hz that keeps
+         * the rounding from walking off) works on the corrected sum - on the steps alone it would shift them against
+         * their corrections and bring the aliasing back */
+        int32_t y = s->y, f = s->yf, cp = s->cprev, sl = s->scar, dp = s->dcar;
+        for (i = 0; i < CTL; i++) {
+            f += sl;
+            y += (f >> 7) - dp + (corr[i] - cp);
+            f &= 127;
+            y -= y >> 10;
+            cp = corr[i];
+            dp = drop[i];
+            sl = slope;
+            acc[i] = y >> STR_YSH;
+        }
+        s->y = y; s->yf = f; s->cprev = cp; s->dcar = dp; s->ccar = corr[CTL]; s->scar = slope;
+    }
     /* tone: CUTOFF as the low-pass's corner (the slewed value the voices use), Q11 */
     {
         int32_t cut = clampi(g->cut_sm + 8 * 256, 0, 136 << 8), ci = cut >> 8, gg = SVF_G[ci];
