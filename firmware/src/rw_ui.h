@@ -302,17 +302,21 @@ typedef struct {
  *   172..210  the rule in the engine's colour, the two neighbours
  *   220..239  the hints on one line (FONT_S at three quarters)
  * The ornament has the header's manners: the level of what is heard (the preview) sets the beam's brightness and the
- * fan's length (silence: the beam grey, a short dim fan), a bright stretch runs along the beam and a slow wave of
- * light runs out along the fan. It is drawn with the body and, for the motion, as two strips of its own:
+ * fan's length, a bright stretch runs along the beam and a slow wave of light runs out along the fan. In silence
+ * (0.5.3, as the header) the beam is grey and there is no fan - until the bright stretch reaches the prism: then a
+ * small burst of colours comes out and fades, once per round of the stretch (1.5 s). It is drawn with the body and, for the motion, as two strips of its own:
  *   the beam   100 x 3 at (0, 147): 300 pixels, 0.4 ms of SPI; a step every 60 ms
  *   the fan    132 x 47 at (96, 124): 6,204 pixels, 8.3 ms; at a change of level or, while there is sound, for the
  *              wave - never more often than every 150 ms, and never in a pass that sent anything else
+ *   the burst  32 x 19 at (124, 140): 608 pixels, 0.8 ms; its seven steps and the one that clears it, per round
  * All of it from the main loop (obervave.c draw_main). */
 #define RW_BO_Y 148                             /* the beam's row */
 #define RW_BO_FX 96                             /* the fan's strip */
 #define RW_BO_FY 124
 #define RW_BO_FW 132
 #define RW_BO_FH 47
+/* the silent burst: 0 none, 1 .. 7 its steps, as the bright stretch (6 pixels a step, a round of 25) passes the prism */
+static uint32_t rw_bo_burst(uint32_t ph) { uint32_t head = ph * 6u % 150u; return head < 108u ? 0u : (head - 108u) / 6u + 1u; }
 static void rw_bo_beam(int32_t level, uint32_t ph)
 {
     int32_t head = (int32_t)(ph * 6u % 150u), x;
@@ -328,19 +332,21 @@ static void rw_bo_beam(int32_t level, uint32_t ph)
 }
 static void rw_bo_fan(int32_t ox, int32_t level, uint32_t ph)
 {
-    int32_t i, dd, len = level ? 22 + level * 13 : 16;   /* 35 .. 100 pixels; silence: a stub */
+    static const uint8_t BL[8] = {0, 9, 15, 20, 23, 25, 26, 26}, BD[8] = {0, 255, 235, 200, 160, 115, 70, 32};
+    uint32_t bs = level ? 0u : rw_bo_burst(ph);
+    int32_t i, dd, len = level ? 22 + level * 13 : BL[bs];   /* 35 .. 100 pixels; silence: the burst alone */
     uint16_t c = level ? RW_CREAM : RW_MUTED;
     for (i = 0; i < 6; i++)                     /* inside the glass the light opens already */
-        cv_line(101 - ox, RW_BO_Y, 123 - ox, RW_BO_Y - 2 + i, rw_dim(RW_SPECTRUM[i], level ? 120u : 60u));
+        if (level || bs) cv_line(101 - ox, RW_BO_Y, 123 - ox, RW_BO_Y - 2 + i, rw_dim(RW_SPECTRUM[i], level ? 120u : BD[bs] / 3u));
     cv_line(112 - ox, 127, 89 - ox, 167, c);
     cv_line(89 - ox, 167, 135 - ox, 167, c);
     cv_line(135 - ox, 167, 112 - ox, 127, c);
     for (dd = 0; dd < len; dd++) {              /* the fan, column by column: six bands, wider and fainter with the way */
         int32_t x = 125 + dd - ox, top = RW_BO_Y - 2 - dd / 10, w = 6 + (dd * 26) / 100;
-        uint32_t fade = 256u - (uint32_t)dd * (level ? 150u : 200u) / (uint32_t)len;
+        uint32_t fade = 256u - (uint32_t)dd * (level ? 150u : 110u) / (uint32_t)len;
         uint32_t wave = ((uint32_t)dd + 400u - ph * 5u % 40u) % 40u;   /* a crest every 40 pixels, moving out */
         wave = wave < 20u ? wave : 40u - wave;  /* 0 .. 20 */
-        if (level) fade = fade * (216u + wave * 2u) >> 8; else fade = fade * 90u >> 8;
+        if (level) fade = fade * (216u + wave * 2u) >> 8; else fade = fade * BD[bs] >> 8;
         for (i = 0; i < 6; i++) {
             int32_t y0 = top + (w * i) / 6, y1 = top + (w * (i + 1)) / 6;
             cv_rect(x, y0, 1, y1 > y0 ? y1 - y0 : 1, rw_dim(RW_SPECTRUM[i], fade));
@@ -362,6 +368,14 @@ static void rw_bo_fan_strip(int32_t level, uint32_t ph)
     rw_bo_fan(RW_BO_FX, level, ph);
     cv_oy = 0;
     cv_blit(RW_BO_FX, RW_BO_FY);
+}
+static void rw_bo_burst_strip(uint32_t ph)      /* silence: the burst's corner alone (it holds every step of it) */
+{
+    cv_begin(32, 19, C_BLACK);
+    cv_oy = -140;
+    rw_bo_fan(124, 0, ph);
+    cv_oy = 0;
+    cv_blit(124, 140);
 }
 static void rw_browser_scene(const rw_browser_t *b)
 {

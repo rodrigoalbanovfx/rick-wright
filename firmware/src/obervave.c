@@ -1409,9 +1409,11 @@ static void draw_main(void)
         b.pos = at; b.count = c;
         h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next)) | 1u;
         b.plvl = (int32_t)pr_lvl; b.pph = pr_ph;
-        if (h != k_body) { k_body = h; rw_browser(&b); k_prism = pr_lvl + 1u; t_fan = fm1_ms; }
-        else if (!sent && fm1_ms - t_fan >= 150u && (k_prism != pr_lvl + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5.2) the fan: a new level, its wave */
-            k_prism = pr_lvl + 1u; t_fan = fm1_ms; rw_bo_fan_strip((int32_t)pr_lvl, pr_ph);
+        i = pr_lvl ? pr_lvl + 16u : rw_bo_burst(pr_ph);   /* (0.5.3) what the fan shows: the level, or in silence the burst's step */
+        if (h != k_body) { k_body = h; rw_browser(&b); k_prism = i + 1u; t_fan = fm1_ms; }
+        else if (!sent && !pr_lvl && k_prism <= 16u && k_prism != i + 1u) { k_prism = i + 1u; rw_bo_burst_strip(pr_ph); }   /* (0.5.3) the burst: its small strip */
+        else if (!sent && fm1_ms - t_fan >= 150u && (k_prism != i + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5.2) the fan: a new level, its wave */
+            k_prism = i + 1u; t_fan = fm1_ms; rw_bo_fan_strip((int32_t)pr_lvl, pr_ph);
         }
         else if (!sent && fm1_ms - t_beam >= 50u) { t_beam = fm1_ms; pr_ph++; rw_bo_beam_strip((int32_t)pr_lvl, pr_ph); }   /* the beam's stretch */
     } else {

@@ -1,5 +1,15 @@
 # Changelog
 
+## Rick Wright 0.5.3 – 2026-12-05
+
+The browser's prism in silence; the audio is 0.5.2's bit for bit.
+
+- With nothing sounding the browser's prism has no standing stub of colours any more: as on the play page, the beam's
+  bright stretch travels to the prism and a small burst of colours comes out and fades, once per round (1.5 s). With
+  a preview sounding the fan grows with the level, as in 0.5.2. The burst is a strip of its own, 32 x 19 = 608
+  pixels (0.8 ms of SPI), eight sends per round; the beam and the fan as before.
+- Identity still `FM-1_4305`; the version reads `0.5.3`. Package `rick-wright-0.5.3.fwsc`.
+
 ## Rick Wright 0.5.2 – 2026-12-05
 
 The effects belong to the program; the preset browser's page redrawn. A factory program played on track A sounds bit
