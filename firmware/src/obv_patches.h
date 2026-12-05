@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: programs 1-4 are the first LEAD and STRINGS
+ * sounds (PF_RW_*); OberVave's DARK ARP, POLY BRASS, SYNC LEAD and UNISON LD left the bank for them (their settings
+ * stay below, unused). The full bank comes in a later phase. */
 /* The factory programs: each a name and the parameters that differ from the defaults (obv_params.h). */
 #define X 255
 /* the dark arpeggios: a four-note chord climbed in 16ths, two saws a hair apart, the 24 dB filter half shut, a
@@ -193,6 +196,27 @@ static const uint8_t PF_WURLI[] = {P_O1_WAVE, W_PLS, P_O1_PW, 38, P_O2_WAVE, W_P
     P_FTYPE, F_LP12, P_CUTOFF, 50, P_RESO, 15, P_FENV_AMT, 100, P_KEYTRK, 90, P_FA, 0, P_FD, 66, P_FS, 22, P_FR, 60,
     P_AA, 1, P_AD, 94, P_AS, 30, P_AR, 62, P_DRIVE, 35, P_VEL_FLT, 100, P_VEL_AMP, 90, P_LFO_SHAPE, L_TRI, P_LFO_RATE, 96,
     P_LFO_PHASE, LP_FREE, P_LFO_AMP, 30, P_VINTAGE, 30, P_SPREAD, 60, P_REV_SIZE, 75, P_REV_MIX, 20, X};
+/* ---- (Rick Wright) the first sounds of the two new engines; the names are Pink Floyd songs, as the bank will be */
+/* 1: the LEAD - three sawtooths (OSC 2 a hair sharp, OSC 3 an octave below), the ladder half open with a slow
+ * contour, a long glide; the wheel (MOD DPT) brings the vibrato in */
+static const uint8_t PF_RW_SHINE_ON[] = {P_ENGINE, ENG_LEAD, P_X1, 100, P_X2, 26, P_X3, 0,
+    P_O1_WAVE, W_SAW, P_O1_LVL, 110, P_O2_WAVE, W_SAW, P_O2_LVL, 104, P_O2_SEMI, 24, P_O2_FINE, 67,
+    P_CUTOFF, 62, P_RESO, 28, P_FENV_AMT, 86, P_KEYTRK, 70, P_FA, 30, P_FD, 80, P_FS, 70, P_FR, 62,
+    P_AA, 12, P_AD, 70, P_AS, 120, P_AR, 58, P_GLIDE, 38, P_VEL_FLT, 30, P_VEL_AMP, 30,
+    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 82, P_LFO_PITCH, 0, P_LFO_DELAY, 0, P_MOD_DEPTH, 10, P_DRIVE, 10,
+    P_VINTAGE, 20, P_SPREAD, 0, P_VOLUME, 105, X};
+/* 2: the STRINGS - both registers, the ensemble full, a slow bow and a long release, the top rolled off */
+static const uint8_t PF_RW_US_AND_THEM[] = {P_ENGINE, ENG_STRINGS, P_X1, 110, P_X2, 84, P_X3, 127,
+    P_CUTOFF, 82, P_AA, 62, P_AR, 78, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 100, X};
+/* 3: the LEAD, brighter - a pulse against a sawtooth, more resonance, the feedback on for the thick overdriven edge */
+static const uint8_t PF_RW_ANY_COLOUR[] = {P_ENGINE, ENG_LEAD, P_X1, 90, P_X2, 40, P_X3, 60,
+    P_O1_WAVE, W_SAW, P_O1_LVL, 110, P_O2_WAVE, W_PLS, P_O2_PW, 52, P_O2_LVL, 100, P_O2_SEMI, 24, P_O2_FINE, 69,
+    P_CUTOFF, 74, P_RESO, 52, P_FENV_AMT, 100, P_KEYTRK, 80, P_FA, 4, P_FD, 66, P_FS, 55, P_FR, 55,
+    P_AA, 4, P_AD, 70, P_AS, 115, P_AR, 50, P_GLIDE, 24, P_VEL_FLT, 50, P_VEL_AMP, 40,
+    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 84, P_MOD_DEPTH, 14, P_DRIVE, 30, P_VINTAGE, 25, P_SPREAD, 0, P_VOLUME, 100, X};
+/* 4: the STRINGS, the 4' register forward - quicker, brighter, for lines over a pad */
+static const uint8_t PF_RW_ECHOES[] = {P_ENGINE, ENG_STRINGS, P_X1, 84, P_X2, 118, P_X3, 127,
+    P_CUTOFF, 100, P_AA, 44, P_AR, 66, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 100, X};
 #undef X
 
 static const factory_t FACT_INIT = {"INIT", PF_INIT};   /* 71-99 */
@@ -200,7 +224,7 @@ static const factory_t FACT_VIBE[] = {                  /* 65-70 (VIBE): drums a
     {"KICK", PF_KICK}, {"SNARE", PF_SNARE}, {"HIHAT", PF_HIHAT}, {"CLAP", PF_CLAP}, {"E-PIANO", PF_EPIANO}, {"WURLI", PF_WURLI}};
 #define NVIBE (sizeof FACT_VIBE / sizeof FACT_VIBE[0])
 static const factory_t FACTORY[NFACT] = {
-    {"DARK ARP", PF_DARK_ARP}, {"POLY BRASS", PF_POLY_BRASS}, {"SYNC LEAD", PF_SYNC_LEAD}, {"UNISON LD", PF_UNISON_LEAD},
+    {"SHINE ON", PF_RW_SHINE_ON}, {"US & THEM", PF_RW_US_AND_THEM}, {"ANY COLOUR", PF_RW_ANY_COLOUR}, {"ECHOES", PF_RW_ECHOES},   /* (Rick Wright) */
     {"PWM STRING", PF_PWM_STRINGS}, {"BELL XMOD", PF_BELL_XMOD}, {"FAT BASS", PF_FAT_BASS}, {"ARP SEQ", PF_ARP_SEQ},
     {"SWEEP PAD", PF_SWEEP_PAD}, {"BP QUACK", PF_BP_QUACK}, {"DUAL SAW", PF_DUAL_SAW}, {"RESO ZAP", PF_RESO_ZAP},
     {"BRASS STAB", PF_BRASS_STAB}, {"NOISE WASH", PF_NOISE_WASH}, {"HOLLOW PAD", PF_HOLLOW_PAD}, {"SQUARE LD", PF_SQUARE_LEAD},

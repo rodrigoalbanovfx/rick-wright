@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: the engine selector (P_ENGINE) and three
+ * engine-specific parameters (P_X1..P_X3) inserted before the effects; the patch layout changed with them, so the
+ * stored formats carry new tags (obervave.c PS_TAG / PSN2_MAGIC, platform.c SETTINGS_MAGIC / SLOT_MAGIC). */
 /* The parameter table: a patch is a byte per parameter plus a 10-character name. The UI, MIDI CC, the
  * randomizer and the storage all walk this table. */
 enum {
@@ -16,6 +19,7 @@ enum {
     P_MOD_DEPTH,
     P_ARP_MODE, P_ARP_DIV, P_ARP_OCT, P_ARP_GATE,
     P_FMORPH,                                   /* (appended: the MIDI CC numbers of the above stay) */
+    P_ENGINE, P_X1, P_X2, P_X3,                 /* (Rick Wright) the track's engine and its own three knobs */
     P_CHO_RATE, P_CHO_DEPTH, P_CHO_MIX,
     P_DLY_TIME, P_DLY_FB, P_DLY_TONE, P_DLY_MIX,
     P_REV_SIZE, P_REV_DAMP, P_REV_PRE, P_REV_MIX,
@@ -30,8 +34,12 @@ enum {
 #define NFACT 64u
 
 enum { K_NUM, K_BIP, K_ONOFF, K_WAVE, K_FTYPE, K_MODE, K_LSHAPE, K_LPHASE, K_TO, K_ARP, K_DIV, K_SEMI, K_MS, K_HZ,
-       K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV };
+       K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV, K_ENGINE };
 enum { W_OFF, W_SAW, W_PLS, W_BOTH };
+/* (Rick Wright) one engine per track. ENG_CLASSIC is OberVave's two-oscillator voice, unchanged; ENG_LEAD a
+ * Minimoog-style mono lead (rw_lead.h); ENG_STRINGS a Solina-style divide-down string ensemble (rw_strings.h).
+ * Organ, Sequence and Pad follow in later phases: new values go at the end, stored patches keep theirs. */
+enum { ENG_CLASSIC, ENG_LEAD, ENG_STRINGS, NENGINE };
 enum { F_LP12, F_HP12, F_BP12, F_NOTCH, F_LP24, F_SEM, NFTYPE };   /* SEM: LP .. notch .. HP by MORPH */
 enum { M_POLY, M_DUAL, M_UNISON, M_MONO };
 enum { L_TRI, L_SAW, L_RAMP, L_SQR, L_SH, L_RND };
@@ -98,6 +106,10 @@ static const pdef_t PDEF[NPARAM] = {
     [P_ARP_OCT] = {"OCTAVES", 4, 1, K_OCT, 0},
     [P_ARP_GATE] = {"GATE", 127, 64, K_PCT, 0},
     [P_FMORPH] = {"MORPH", 127, 0, K_MORPH, 0},
+    [P_ENGINE] = {"ENGINE", NENGINE - 1, ENG_CLASSIC, K_ENGINE, 0},
+    [P_X1] = {"X1", 127, 0, K_NUM, 0},          /* (the labels and defaults per engine: ENG_X below) */
+    [P_X2] = {"X2", 127, 0, K_NUM, 0},
+    [P_X3] = {"X3", 127, 0, K_NUM, 0},
     [P_CHO_RATE] = {"RATE", 127, 40, K_NUM, 0},
     [P_CHO_DEPTH] = {"DEPTH", 127, 50, K_NUM, 0},
     [P_CHO_MIX] = {"MIX", 127, 0, K_NUM, 0},
@@ -111,6 +123,25 @@ static const pdef_t PDEF[NPARAM] = {
     [P_REV_MIX] = {"MIX", 127, 0, K_NUM, 0},
 };
 
+static const char *const ENGINE_NAME[NENGINE] = {"CLASSIC", "LEAD", "STRINGS"};
+/* what P_X1..P_X3 are in each engine (the knob label, the value a sound gets when the engine is chosen) */
+typedef struct { const char *name; uint8_t def; } xdef_t;
+static const xdef_t ENG_X[NENGINE][3] = {
+    [ENG_CLASSIC] = {{"-", 0}, {"-", 0}, {"-", 0}},
+    [ENG_LEAD] = {{"OSC 3", 100}, {"O3 TUNE", 24}, {"FEEDBK", 0}},      /* the third oscillator an octave below, its
+                                                 * detune (0 .. +25 cents), the output fed back into the mixer */
+    [ENG_STRINGS] = {{"8 FT", 110}, {"4 FT", 90}, {"ENSEMBL", 127}},    /* the two registers, the ensemble (0 = dry) */
+};
+static inline uint32_t patch_engine(const uint8_t *pv) { return pv[P_ENGINE] < NENGINE ? pv[P_ENGINE] : (uint32_t)ENG_CLASSIC; }
+static inline const char *param_label(const uint8_t *pv, uint32_t p)   /* the knob's label for this sound */
+{
+    return p >= P_X1 && p <= P_X3 ? ENG_X[patch_engine(pv)][p - P_X1].name : PDEF[p].name;
+}
+static inline void engine_defaults(uint8_t *pv)  /* the engine was changed: its three knobs start where they sound */
+{
+    uint32_t i, e = patch_engine(pv);
+    for (i = 0; i < 3u; i++) pv[P_X1 + i] = ENG_X[e][i].def;
+}
 static const char *const WAVE_NAME[4] = {"OFF", "SAW", "PULSE", "SAW+PLS"};
 static const char *const FTYPE_NAME[NFTYPE] = {"LP 12", "HP 12", "BP 12", "NOTCH", "LP 24", "SEM"};
 static const char *const MODE_NAME[4] = {"POLY", "DUAL", "UNISON", "MONO"};
@@ -125,11 +156,12 @@ static const uint8_t DDIV_NUM[NDDIV] = {1, 1, 1, 3, 1, 3, 2}, DDIV_DEN[NDDIV] = 
 
 /* the pages: four knobs each (-1 = no knob) */
 typedef struct { const char *title; int8_t p[4]; } page_t;
-enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_FENV, PG_AENV, PG_LFO, PG_LFODEST,
+enum { PG_PERFORM, PG_ENGINE, PG_OSC1, PG_OSC2, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_FENV, PG_AENV, PG_LFO, PG_LFODEST,
        PG_LFO2, PG_ARP, PG_CHORUS, PG_DELAY, PG_REVERB, PG_DRIVE, PG_OUTPUT, PG_GLOBAL, PG_SCALE,   /* (3.6: SCALE after GLOBAL) (3.3, as native 3.2) VOICE under EDIT, after OSC 2 */
        PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM] = {"PERFORM", {P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}},   /* (ALGORITHM picks the track now, as sloopDX) */
+    [PG_ENGINE] = {"ENGINE", {P_ENGINE, P_X1, P_X2, P_X3}},   /* (Rick Wright) EDIT's first page */
     [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
     [PG_OSC2] = {"OSC 2", {P_O2_WAVE, P_O2_PW, P_O2_LVL, P_O2_SEMI}},
     [PG_OSCMOD] = {"OSC MOD", {P_SYNC, P_XMOD, P_ENV_O2, P_O2_FINE}},

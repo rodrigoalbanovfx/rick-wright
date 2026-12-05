@@ -1,5 +1,11 @@
 # Licensing
 
+**Rick Wright** is a fork of OberVave 3.6.1 and is free software under the same licence, the GNU General Public
+License, version 3 only (`GPL-3.0-only`, full text in `LICENSE`). It is a non-commercial tribute to the keyboards of
+Richard Wright; it is not made or endorsed by Pink Floyd, by any of the instrument makers named below, or by the
+authors of OberVave. Everything in the tables below still applies to the parts taken over from OberVave; Rick
+Wright's own parts are the first row. The text after the tables is OberVave's own.
+
 OberVave is free software under the GNU General Public License, version 3 only (`GPL-3.0-only`, full text in
 `LICENSE`). You may use, study, change and share it. If you give someone a firmware built from it, give them its
 complete source under the same licence too.
@@ -8,6 +14,7 @@ complete source under the same licence too.
 
 | | |
 | --- | --- |
+| Rick Wright: the engines `firmware/src/rw_lead.h`, `rw_strings.h`; the engine selector and dispatch, the render meter, the ENGINE page, the splash, the storage tags and the package identity in `obv_params.h`, `obv_engine.h`, `obervave.c`, `obv_ui.h`, `obv_patches.h`, `platform.c`, `tools/build.py` (each file's header lists its changes and their date) | Copyright (C) 2026 Rodrigo Albano, on OberVave 3.6.1 and its platform (the rows below) |
 | The platform: `firmware/hal/`, `firmware/loader/`, `crt0.S`, `app.ld`, `firmware/src/` (`usb.c`, `midi_uart.c` (the TRS MIDI IN; its fix from Felucca Salt by ChanceTheMaker, found by keremimo), `ota.c`, `recovery.c`, `lcd.c`, `gfx.c`, `libc.c`, `bootguard.h`, `uac_fir.h`), `tools/` | Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments ([Felucca](https://github.com/hugelton/Felucca)), with the changes of [SLOOP](https://github.com/isod89/sloop-fm1) (isod89) |
 | The platform's wiring `platform.c`, the host mode `tests/`, the docs, the build (`build.sh`, `tools/build.py`) | zvenson, as [Dinghy](https://github.com/zvenson/dinghy) |
 | The update loader's screen: `firmware/loader/ldr_screen.c`, `tests/ldr_screen_test.c` | Copyright (C) 2026 zvenson (the Firmware Hub's look); the idea, a loader that draws, its 5 x 7 letters and the order of things from [Skiff](https://github.com/illuminus5/skiff) by illuminus5, GPL-3.0 |
@@ -27,6 +34,11 @@ complete source under the same licence too.
 | JieLi AC79 SDK: `uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin` are read from your SDK checkout at build time and placed in the package; no SDK files are in this tree | Apache-2.0 | <https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK> |
 
 ## Trademarks
+
+"Pink Floyd" and the names of its members and songs belong to their owners; "Minimoog", "Moog", "Solina", "ARP",
+"Hammond", "Leslie", "EMS", "VCS3", "Prophet-5" and "Binson Echorec" are names of their owners. Rick Wright's engines
+are written from scratch after how those instruments are known to work and contain no code, samples or data of
+theirs; the names describe a manner, nothing more.
 
 "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments; "M-VAVE", "FM-1", "SMK-37", "MKE-P37" and
 "Starrykey" belong to their owners. OberVave is inspired by the classic 8-voice poly synths of 1979-84; "Oberheim", "OB-X" and "OB-8" are

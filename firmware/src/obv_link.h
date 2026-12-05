@@ -91,7 +91,7 @@ static void link_control(void)                  /* the main loop while CONTROL: 
         lk_drawn = 1;
         lcd_fill(0, 0, 240, 240, C_BLACK);
         draw_text_box(0, 24, 240, &FONT_L, "VIBE LINK", C_WHITE, 1);
-        draw_text_box(0, 60, 240, &FONT_S, "OberVave as a controller", RGB(140, 140, 140), 1);
+        draw_text_box(0, 60, 240, &FONT_S, "Rick Wright as a controller", RGB(140, 140, 140), 1);
         draw_text_box(0, 96, 240, &FONT_S, "knobs, buttons, keys > the VIBE", RGB(200, 200, 200), 1);
         draw_text_box(0, 114, 240, &FONT_S, "SAVE = SHIFT   GLO + key = F1-F6", RGB(200, 200, 200), 1);
         draw_text_box(0, 132, 240, &FONT_S, "GLO tapped = MENU   SEL = ENTER", RGB(200, 200, 200), 1);

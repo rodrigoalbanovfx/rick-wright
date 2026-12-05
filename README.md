@@ -1,3 +1,26 @@
+# Rick Wright
+
+**An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute, GPL-3.0-only,
+forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by zvenson (whose README follows, unchanged, below
+the line: the platform, the four tracks, the mixer, the sequencer and the effects are still OberVave's).
+
+Status: **0.1, a measurement build.** It is OberVave 3.6.1 with:
+
+- **one engine per track** (EDIT's first page, ENGINE): `CLASSIC` (OberVave's poly voice), `LEAD` (a Minimoog-style
+  mono lead: three oscillators, the ladder filter, glide, feedback; `firmware/src/rw_lead.h`) and `STRINGS` (a
+  Solina-style divide-down string ensemble with a three-tap ensemble chorus; `firmware/src/rw_strings.h`).
+  Programs 1-4 are their first sounds. Organ, Sequence, Pad and the new effects are not there yet;
+- **a render meter** on the GLOBAL page (GLO): the last audio half's render time and its share of the 5,804 us
+  block, the mean, the maximum of the last 2 s, the peak, deadline misses. SELECT on that page resets it;
+- its **own package identity** (`FM-1_43XY`; this build `FM-1_4301`) and its **own storage tags**: programs, patterns
+  and settings saved by OberVave (or Dinghy) are not read; each region starts empty and is overwritten at the first
+  save. Back up first if the unit holds OberVave data you want (OberVave's backup page, with OberVave installed).
+
+Build: `tools/build.py --release 0.1 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
+`build/rick-wright-0.1.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
+
+---
+
 <p align="center"><img src="assets/logo.png" width="800" alt="OberVave: the name in red glowing outlines, three blue bands through the lower half of the letters"></p>
 
 # OberVave

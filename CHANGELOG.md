@@ -1,5 +1,19 @@
 # Changelog
 
+## Rick Wright 0.1 – 2026-12-05
+
+The fork's first build (from OberVave 3.6.1, below): a measurement build for one unit, not a release.
+
+- **Engines:** each track's sound has an ENGINE (EDIT's first page): CLASSIC (OberVave's voice), LEAD (mono, three
+  oscillators, ladder, glide, feedback) and STRINGS (divide-down string ensemble, 12 keys a track, ensemble chorus).
+  Programs 1 SHINE ON, 2 US & THEM, 3 ANY COLOUR, 4 ECHOES.
+- **Render meter** on GLOBAL: NOW / AVG / MAX (2 s) / PEAK in us and percent of the block, MISS, LATE, the whole
+  interrupt's maximum. SELECT resets it.
+- Identity `FM-1_4301`, package `rick-wright-0.1.fwsc`; new storage tags (OberVave's stored programs, patterns and
+  settings are not read). The update loader is OberVave 3.6.1's, byte for byte.
+
+---
+
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 

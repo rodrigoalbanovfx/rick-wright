@@ -1,4 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* RICK WRIGHT - an open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright: a non-commercial tribute.
+ * A fork of OberVave 3.6.1 (Copyright (C) 2026 zvenson, GPL-3.0-only; its platform credits are in LICENSING.md).
+ * Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05 (0.1): the render meter (rolling maximum,
+ * deadline misses, percent of the block; GLOBAL page), one engine per track (obv_engine.h, rw_lead.h, rw_strings.h),
+ * the ENGINE page, new storage tags, the name on screen. What follows is OberVave's own description, still true of
+ * everything not listed here. */
 /* OberVave 3.3: an analog-style polysynth for the M-VAVE FM-1 (and the SMK-37) in the spirit of the classic American
  * poly synths of 1979-84. Four tracks, each with its own sound, arpeggiator and sequence, sharing the eight voices; a
  * mixer (level, pan, four effect sends, mute, solo) with a MASTER (DJ filter, drive, compressor); the tracks start and
@@ -29,14 +35,42 @@ static void midi_rt(uint32_t st);
 #include "obv_seq.h"
 #include "obv_patches.h"
 
+/* ---- (Rick Wright) the render meter. One audio half is HALF_FRAMES frames = 5,804 us at 44.1 kHz: engine_audio must
+ * be done well inside it (OberVave's rule of thumb: under half). Measured with TIMER4 around engine_audio, so a
+ * higher-priority interrupt that lands inside (the panel scan, USB audio) is counted, as it is for the deadline.
+ *   mt_last   the last half, us                    mt_max    the largest of the last ~2 s (two 1 s windows)
+ *   mt_avg    the mean of the last full window     mt_peak   the largest since power-on or the last reset
+ *   mt_over   halves that took longer than the block (the engine alone missed the deadline)
+ *   mt_near   halves above 90 % of it
+ * platform.c adds the whole interrupt (au_isr_us, au_isr_max: engine + MASTER + USB tap + conversion), au_xrun (the
+ * interrupt outlasted the block: a real underrun) and au_late (it began more than 1.25 blocks after the one before).
+ * The ISR writes, the main loop reads (single words). SELECT on the GLOBAL page resets the counters and the peaks. */
+#define MT_BLOCK_US (HALF_FRAMES * 1000000u / FS)   /* 5804 */
+#define MT_WINDOW (FS / HALF_FRAMES)            /* halves per window: 172 = 1 s */
+static volatile uint32_t mt_last, mt_max, mt_avg, mt_peak, mt_over, mt_near, mt_reset;
+#ifdef OBV_HOST                                 /* (tests/host.c has no audio interrupt to time) */
+#define AU_XRUN 0u
+#define AU_LATE 0u
+#define AU_ISR_MAX 0u
+#endif
 static void app_audio(int32_t *out, uint32_t n)
 {
 #ifndef OBV_HOST
-    uint32_t t0 = fm1_ticks();
+    static uint32_t w_max, w_prev, w_sum, w_n;
+    uint32_t t0 = fm1_ticks(), us;
 #endif
     engine_audio(out, n);
 #ifndef OBV_HOST
-    ui_render_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    if (mt_reset) { mt_reset = 0; mt_peak = mt_over = mt_near = 0; w_max = w_prev = w_sum = w_n = 0; au_meter_reset(); }
+    ui_render_us = mt_last = us;
+    if (us > w_max) w_max = us;
+    if (us > mt_peak) mt_peak = us;
+    if (us > MT_BLOCK_US) mt_over++;
+    if (us * 10u > MT_BLOCK_US * 9u) mt_near++;
+    w_sum += us;
+    if (++w_n >= MT_WINDOW) { mt_avg = w_sum / w_n; w_prev = w_max; w_max = w_sum = w_n = 0; }
+    mt_max = w_max > w_prev ? w_max : w_prev;
 #endif
 }
 
@@ -74,7 +108,7 @@ static const char *const DV_NAME[NDV] = {"OVERDRV", "DIST", "FUZZ", "CRUSH"};
 enum { RQ_OFF, RQ_32, RQ_16, RQ_8, RQ_4, NRQ };   /* REC: unquantised, or to 1/32 .. 1/4 */
 static const char *const RQ_NAME[NRQ] = {"OFF", "1/32", "1/16", "1/8", "1/4"};
 static const uint8_t RQ_PER_QUARTER[NRQ] = {0, 8, 4, 2, 1};
-static const uint8_t TPROG_DEF[NTRK] = {0, 6, 42, 57};   /* DARK ARP, FAT BASS, WARM PAD, SOLO LEAD */
+static const uint8_t TPROG_DEF[NTRK] = {0, 1, 42, 6};   /* (Rick Wright) SHINE ON (lead), US & THEM (strings), WARM PAD, FAT BASS */
 typedef struct {                                /* SET_VERSION 3 (1.5.x): read once, to bring the globals over */
     uint8_t version, prog, tempo, midi_ch;
     int8_t tune, oct;
@@ -90,7 +124,8 @@ typedef struct {                                /* SET_VERSION 2 (1.4.3 and befo
 static uint32_t set_dirty, set_t;
 /* the user's programs: PS_N to a flash sector (psect_load / psect_save), all of them in RAM */
 #define PS_N 50u
-#define PS_TAG 0x50564F42u                      /* "BOVP" */
+#define PS_TAG 0x31505752u                      /* "RWP1": Rick Wright's patch layout 1 (OberVave's was "BOVP"; a
+                                                 * sector with another tag is ignored and starts empty) */
 typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } psect_t;
 _Static_assert(sizeof(psect_t) <= SETTINGS_MAX, "a program sector outgrew its flash sector");
 _Static_assert(NPSECT * PS_N >= NPROG, "too few program sectors");
@@ -286,7 +321,7 @@ static uint32_t trk_silent(uint32_t t) { return ctl_mix_off >> (t % NTRK) & 1u; 
 /* ---- every pattern keeps its instruments and its mix (as VIBE's 3.0): the four tracks' sounds with their edits and
  * program numbers, the mixer (level, pan, the four sends, mute, solo), the effects and MASTER. They live behind the
  * pattern's steps in its flash slot, all eight sets in RAM; a pattern without its own set takes what is playing */
-#define PSN2_MAGIC 0x324E5350u                  /* "PSN2" */
+#define PSN2_MAGIC 0x31535752u                  /* "RWS1": a pattern's sounds in patch layout 1 (OberVave's: "PSN2") */
 typedef struct {
     uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
     uint8_t mute, solo, fx[NFXP], dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp;
@@ -701,6 +736,7 @@ static void set_param_in(patch_t *d, uint32_t p, int32_t v)
     v = clampi(v, 0, PDEF[p].max);
     if (d->v[p] == v) return;
     d->v[p] = (uint8_t)v;
+    if (p == P_ENGINE) engine_defaults(d->v);   /* (Rick Wright) another engine: its three knobs at their defaults */
     trk_edited[(uint32_t)(d - live_p) % NTRK] = 1;
 }
 static void set_param(uint32_t p, int32_t v) { set_param_in(ed_patch(p), p, v); }
@@ -712,7 +748,9 @@ static void randomize(void)
 {
     uint32_t i, r;
     patch_t *d = &live_p[seq_trk % NTRK];
+    uint8_t eng[4] = {d->v[P_ENGINE], d->v[P_X1], d->v[P_X2], d->v[P_X3]};   /* (Rick Wright) the dice keep the engine */
     for (i = 0; i < NPARAM; i++) d->v[i] = PDEF[i].def;
+    d->v[P_ENGINE] = eng[0]; d->v[P_X1] = eng[1]; d->v[P_X2] = eng[2]; d->v[P_X3] = eng[3];
     d->v[P_O1_WAVE] = (uint8_t)rn(1, 3);
     d->v[P_O2_WAVE] = (uint8_t)rn(0, 3);
     d->v[P_O1_PW] = (uint8_t)rn(10, 110);
@@ -795,6 +833,7 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
     case K_ARP: scat(s, ARP_NAME[v % NARPMODE]); break;
     case K_DIV: scat(s, DIV_NAME[v % NDIV]); break;
     case K_DDIV: scat(s, DDIV_NAME[v % NDDIV]); break;
+    case K_ENGINE: scat(s, ENGINE_NAME[v % NENGINE]); break;
     case K_MORPH:                               /* LP64 .. NOTCH .. HP63 */
         if (v == 64u) scat(s, "NOTCH");
         else { scat(s, v < 64u ? "LP " : "HP "); fmt_u(t, v < 64u ? 64u - v : v - 64u); scat(s, t); }
@@ -831,13 +870,16 @@ static void draw_header(void)
         static const char *const FT_S[NFTYPE] = {"LP12", "HP12", "BP12", "NOTCH", "LP24", "SEM"};
         const uint8_t *pv = ed_patch(0)->v;     /* (the mode and filter of the sound the panel is on) */
         uint32_t arp = pv[P_ARP_MODE] != 0, fx = live.v[P_CHO_MIX] || live.v[P_DLY_MIX] || live.v[P_REV_MIX];
-        uint32_t n = slen(MODE_S[pv[P_MODE] & 3u]) + 1u + slen(FT_S[pv[P_FTYPE] % NFTYPE])
+        uint32_t eng = patch_engine(pv);        /* (Rick Wright) LEAD / STRINGS instead of the mode and the filter */
+        const char *m_s = eng == ENG_LEAD ? "LEAD" : eng == ENG_STRINGS ? "STRINGS" : MODE_S[pv[P_MODE] & 3u];
+        const char *f_s = eng == ENG_LEAD ? "MONO" : eng == ENG_STRINGS ? "" : FT_S[pv[P_FTYPE] % NFTYPE];
+        uint32_t n = slen(m_s) + 1u + slen(f_s)
                    + ((hold >> seq_trk & 1u) ? 5u : 0u) + (ctl_seq_run ? 4u : 0u) + (rec ? 4u : 0u);
         if (arp && n + 4u <= 23u) n += 4u; else arp = 0;
         if (fx && n + 3u <= 23u) n += 3u; else fx = 0;
-        scat(tags, MODE_S[pv[P_MODE] & 3u]);
-        scat(tags, " ");
-        scat(tags, FT_S[pv[P_FTYPE] % NFTYPE]);
+        scat(tags, m_s);
+        if (f_s[0]) scat(tags, " ");
+        scat(tags, f_s);
         if (arp) scat(tags, " ARP");
         if (fx) scat(tags, " FX");
         if (hold >> seq_trk & 1u) scat(tags, " HOLD");
@@ -964,8 +1006,10 @@ static void draw_page(void)
             layer_knob(&k[i], i);
         } else if (seq_shown()) {
             seq_knob(&k[i], i);
+        } else if (p >= P_X1 && p <= P_X3 && patch_engine(ed_patch((uint32_t)p)->v) == ENG_CLASSIC) {
+            ;                                   /* (Rick Wright) CLASSIC has no engine knobs: the places stay empty */
         } else if (p >= 0) {
-            k[i].label = PDEF[p].name;
+            k[i].label = param_label(ed_patch((uint32_t)p)->v, (uint32_t)p);
             k[i].v = ed_patch((uint32_t)p)->v[p];
             k[i].max = PDEF[p].max;
             k[i].bip = PDEF[p].kind == K_BIP || PDEF[p].kind == K_SEMI || PDEF[p].kind == K_MORPH;
@@ -991,7 +1035,7 @@ static void draw_page(void)
         }
         {
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
-            cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO");
+            cpu[0] = 0; fmt_u(cpu, mt_last * 100u / MT_BLOCK_US); scat(cpu, "%"); scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO");   /* (Rick Wright: percent; the figures are in the meter below) */
             static char sct[24];                /* (3.6) the SCALE page: the key and the scale */
             scale_title(sct);
             ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : 0);
@@ -1057,6 +1101,24 @@ static void draw_hints(void)
 
 static void draw_tags(void) { draw_header(); }
 static void draw_scope(void) { ui_scope(scope, SCOPE_N); }
+/* (Rick Wright) the GLOBAL page's meter, where the scope is on the other pages: three lines of 30 characters
+ *   NOW 2310us 39%  AVG 35%        the last half; the mean of the last second
+ *   MAX 3105us 53%  PEAK 61%       the largest of the last 2 s; since the last reset (SELECT)
+ *   MISS 0 LATE 0  ISR 3400us      deadline misses (engine over the block + interrupt over the block), late starts,
+ *                                  the whole audio interrupt's largest since the reset */
+static void draw_meter(void)
+{
+    static char l1[40], l2[40], l3[40];
+    uint32_t miss = mt_over + AU_XRUN;
+    l1[0] = 0; scat(l1, "NOW "); fmt_u(l1 + slen(l1), mt_last); scat(l1, "us "); fmt_u(l1 + slen(l1), mt_last * 100u / MT_BLOCK_US);
+    scat(l1, "%  AVG "); fmt_u(l1 + slen(l1), mt_avg * 100u / MT_BLOCK_US); scat(l1, "%");
+    l2[0] = 0; scat(l2, "MAX "); fmt_u(l2 + slen(l2), mt_max); scat(l2, "us "); fmt_u(l2 + slen(l2), mt_max * 100u / MT_BLOCK_US);
+    scat(l2, "%  PEAK "); fmt_u(l2 + slen(l2), mt_peak * 100u / MT_BLOCK_US); scat(l2, "%");
+    l3[0] = 0; scat(l3, "MISS "); fmt_u(l3 + slen(l3), miss > 9999u ? 9999u : miss);
+    scat(l3, " LATE "); fmt_u(l3 + slen(l3), AU_LATE > 9999u ? 9999u : AU_LATE);
+    scat(l3, "  ISR "); fmt_u(l3 + slen(l3), AU_ISR_MAX > 99999u ? 99999u : AU_ISR_MAX); scat(l3, "us");
+    ui_meter(l1, l2, l3, miss != 0u, mt_max * 2u > MT_BLOCK_US);
+}
 static void draw_leds(void)                     /* (32 voices: eight lights, each the loudest of its card in all four groups) */
 {
     static int32_t l8[NCARD];
@@ -2042,7 +2104,7 @@ static void midi_in(uint32_t notes_only)
                 auto_rec(p);
                 if (p == P_CUTOFF) cut_shown_t = fm1_ms + 1u;
                 dirty_page = dirty_hdr = 1;
-                if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE) dirty_tags = 1;
+                if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE || p == P_ENGINE) dirty_tags = 1;
             }
         }
     }
@@ -2274,6 +2336,7 @@ static void app_main(void)
             set.sync_int = !set.sync_int; set_dirty = 1; set_t = fm1_ms;
             if (set.sync_int) { ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0; }
             say(set.sync_int ? "SYNC INTERNAL" : "SYNC AUTO: A MIDI CLOCK LEADS");
+            mt_reset = 1;                       /* (Rick Wright) the same press starts the meter afresh (twice: the sync as it was) */
             dirty_page = 1;
         }
         {
@@ -2299,7 +2362,7 @@ static void app_main(void)
                             say(HINT[seq_view]);
                             entry_reset();
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
-                        else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 6);
+                        else if (LL[k] == L_EDIT) np = cycle_page(PG_ENGINE, 7);   /* (Rick Wright: ENGINE first) */
                         else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
                         else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : PG_GLOBAL;   /* (3.6: SCALE) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
@@ -2499,7 +2562,7 @@ static void app_main(void)
                 int32_t step = PDEF[p].max >= 100 ? 2 : 1;
                 set_param((uint32_t)p, (int32_t)ed_patch((uint32_t)p)->v[p] + e * step);
                 auto_rec((uint32_t)p);
-                if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE || p >= P_CHO_RATE) dirty_tags = 1;
+                if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE || p == P_ENGINE || p >= P_CHO_RATE) dirty_tags = 1;
                 dirty_hdr = 1;
             }
             dirty_page = 1;
@@ -2570,7 +2633,7 @@ static void app_main(void)
         }
         fm1_led_key(BTN_SEQ, seq_shown());
         fm1_led_key(BTN_HOME, page == PG_PERFORM);
-        fm1_led_key(BTN_EDIT, page >= PG_OSC1 && page <= PG_FILTER2);
+        fm1_led_key(BTN_EDIT, page >= PG_ENGINE && page <= PG_FILTER2);
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
         fm1_led_key(BTN_FX, page >= PG_CHORUS && page <= PG_DRIVE);
@@ -2666,6 +2729,8 @@ static void app_main(void)
         if (seq_shown() || rec) {               /* the sequencer's strip instead of the scope */
             if (ui_seq_ticks != ticks_seen) { ticks_seen = ui_seq_ticks; dirty_steps = 1; }
             if (dirty_steps && fm1_ms - t_steps >= 30u) { dirty_steps = 0; t_steps = fm1_ms; draw_steps(); }
+        } else if (page == PG_GLOBAL && !layer) {   /* (Rick Wright) GLOBAL: the render meter where the scope is */
+            if (fm1_ms - t_scope >= 250u) { t_scope = fm1_ms; draw_meter(); }
         } else if (scope_state == 3u && fm1_ms - t_scope >= 50u) {
             uint32_t v, best = 0, bl = 0;
             t_scope = fm1_ms;

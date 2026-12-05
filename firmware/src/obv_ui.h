@@ -139,9 +139,10 @@ static void cv_stripes(int32_t y0, int32_t band, int32_t gap, int32_t x_to, int3
             }
 }
 
-static void draw_logo_small(int32_t x, int32_t y)   /* "OBERVAVE" in FONT_S with the bands through the lower half */
+#define UI_LOGO "WRIGHT"                        /* (Rick Wright) the header's corner; the full name is on the splash */
+static void draw_logo_small(int32_t x, int32_t y)   /* the name in FONT_S with the bands through the lower half */
 {
-    cv_text(x, y, &FONT_S, "OBERVAVE", C_CREAM);
+    cv_text(x, y, &FONT_S, UI_LOGO, C_CREAM);
     cv_stripes(y + 10, 2, 0, 0, 1);
 }
 
@@ -165,7 +166,7 @@ static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const
     cv_text(54, 4, &FONT_S, tl, c);
     cv_text(66, 4, &FONT_S, n, trk ? c : C_CREAM);
     cv_text(54, 22, &FONT_S, tags, C_DIMT);
-    draw_logo_small(240 - 4 - text_w(&FONT_S, "OBERVAVE"), 4);
+    draw_logo_small(240 - 4 - text_w(&FONT_S, UI_LOGO), 4);
     cv_rect(0, 42, 240, 1, C_RULE);
     cv_blit(0, 0);
 }
@@ -186,6 +187,17 @@ static void ui_page(const char *title, const knob_view_t *k, const char *note)
     if (note)
         cv_text(240 - 4 - text_w(&FONT_S, note), 1, &FONT_S, note, C_RED);
     cv_blit(0, 46);
+}
+
+/* (Rick Wright) the render meter's three lines, where the scope is (obervave.c draw_meter). bad: a deadline was
+ * missed (the last line in red); warm: the 2 s maximum is over half the block (the second line in red) */
+static void ui_meter(const char *l1, const char *l2, const char *l3, int bad, int warm)
+{
+    cv_begin(240, 50, C_BLACK);
+    cv_text(0, 1, &FONT_S, l1, C_CREAM);
+    cv_text(0, 17, &FONT_S, l2, warm ? C_RED : C_AMBER);
+    cv_text(0, 33, &FONT_S, l3, bad ? C_RED : C_GREEN);
+    cv_blit(0, 146);
 }
 
 static void ui_scope(const int16_t *s, uint32_t n)
@@ -541,31 +553,29 @@ static void ui_seq_lines(const char *l1, uint16_t c1, const char *l2, const char
     cv_blit(0, 136);
 }
 
-/* the splash: the logo (firmware/gen/obv_splash.h, from tools/make_logo.py --splash). The glowing letters strike
- * like a neon tube (a few flickers, then full), the three bands sweep in from the left, the line under it fades in.
- * ~2.4 s, polls meanwhile. Both layers are RLE over one palette; they are read in step, pixel by pixel */
-#include "obv_splash.h"
-#define SPLASH_Y 70
+/* (Rick Wright) the splash: the name in FONT_L, a prism with its beam and spectrum drawn in lines (our own figure,
+ * rectangles and lines only), who it is built on. OberVave's logo bitmap (gen/obv_splash.h) is not used: the name
+ * and the logo are zvenson's. The full Rick Wright screens (ui/rick_wright) come in a later phase. fade 0..256 */
+#define SPLASH_Y 40
+#define SPLASH_H 120
 static void splash_frame(uint32_t fade, int32_t x_to, uint32_t sub)
 {
-    const uint8_t *a = SPLASH_RLE0, *b = SPLASH_RLE1;     /* the letters; the letters with the bands */
-    uint32_t ra = 0, rb = 0, ia = 0, ib = 0, x = 0, y = 0, n = SPLASH_W * SPLASH_H, i;
-    cv_begin(240, SPLASH_H + 40, C_PANEL);
-    for (i = 0; i < n; i++) {
-        uint16_t c;
-        if (!ra) { ra = *a++; ia = *a++; }
-        if (!rb) { rb = *b++; ib = *b++; }
-        ra--; rb--;
-        c = SPLASH_PAL[(int32_t)x < x_to ? ib : ia];
-        if (c != C_PANEL)
-            cv_px[y * 240u + x] = swap16(fade >= 256u ? c : blend565(C_PANEL, c, fade));
-        if (++x == SPLASH_W) { x = 0; y++; }
-    }
-    if (sub) {                                      /* the line under the logo, as in assets/logo.png, in two rows */
-        const char *t1 = "4-TRACK ANALOG POLY", *t2 = "M-VAVE FM-1";
-        uint16_t c = sub >= 256u ? C_AMBER : blend565(C_PANEL, C_AMBER, sub);
-        cv_text((240 - text_w(&FONT_S, t1)) / 2, SPLASH_H + 14, &FONT_S, t1, c);
-        cv_text((240 - text_w(&FONT_S, t2)) / 2, SPLASH_H + 28, &FONT_S, t2, c);
+    static const uint16_t SPEC[6] = {RGB(255, 60, 50), RGB(255, 150, 40), RGB(250, 220, 60), RGB(90, 220, 110), RGB(70, 150, 255), RGB(170, 100, 240)};
+    const char *t0 = "RICK WRIGHT";
+    uint16_t c = fade >= 256u ? C_CREAM : blend565(C_BLACK, C_CREAM, fade);
+    int32_t i, bx = x_to > 104 ? 104 : x_to;
+    cv_begin(240, SPLASH_H, C_BLACK);
+    cv_line(120, 6, 96, 48, c); cv_line(120, 6, 144, 48, c); cv_line(96, 48, 144, 48, c);   /* the prism */
+    if (bx > 0) cv_line(0, 40, bx, 30, C_CREAM);                                           /* the beam comes in */
+    if (x_to > 136)
+        for (i = 0; i < 6; i++)                                                               /* the spectrum leaves */
+            cv_line(136, 28 + i, x_to > 240 ? 240 : x_to, 28 + i * 4 + (x_to > 240 ? 240 - 136 : x_to - 136) / 12, SPEC[i]);
+    cv_text((240 - text_w(&FONT_L, t0)) / 2, 58, &FONT_L, t0, c);
+    if (sub) {
+        const char *t1 = "FM-1 OPEN FIRMWARE " APP_VER, *t2 = "BUILT ON OBERVAVE";
+        uint16_t c2 = sub >= 256u ? C_AMBER : blend565(C_BLACK, C_AMBER, sub);
+        cv_text((240 - text_w(&FONT_S, t1)) / 2, 92, &FONT_S, t1, c2);
+        cv_text((240 - text_w(&FONT_S, t2)) / 2, 106, &FONT_S, t2, sub >= 256u ? C_DIMT : blend565(C_BLACK, C_DIMT, sub));
     }
     cv_blit(0, SPLASH_Y);
 }
@@ -575,7 +585,7 @@ static void ui_splash(void)
     /* the strike: dark, two short flashes, a dip, then it holds (per 40 ms frame, 0..256) */
     static const uint16_t STRIKE[12] = {0, 90, 20, 0, 200, 60, 30, 256, 180, 256, 256, 256};
     uint32_t t0 = fm1_ms, k;
-    lcd_fill(0, 0, 240, 240, C_PANEL);
+    lcd_fill(0, 0, 240, 240, C_BLACK);
     for (k = 0; k < 30u; k++) {
         uint32_t fade = k < 12u ? STRIKE[k] : 256u, sub = k < 16u ? 0u : (k - 16u) * 32u;
         int32_t x_to = k < 10u ? 0 : (int32_t)((k - 10u) * (k - 10u) * 240u / 196u) + 2;   /* eases in, 10 .. 24 */

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: the name and the package identity, the store's
+ * tags (SETTINGS_MAGIC, SLOT_MAGIC), the audio interrupt's own timing (au_*). Nothing else differs from OberVave. */
 /* OberVave's platform (Dinghy's): everything an FM-1 firmware needs before it can be fun, taken unchanged from
  * SLOOP / Felucca / sloopDX and wired up here. You should not need to touch this file.
  *
@@ -73,13 +75,14 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
 #include "bootguard.h"
 
 #ifndef APP_NAME
-#define APP_NAME "OBERVAVE"
+#define APP_NAME "RICK WRIGHT"
 #endif
 #ifndef FELUCCA_ID
 #if BOARD_SMK37
-#define FELUCCA_ID SMK_MODEL "_9500"            /* SMK-37 Pro_95XY (Elite, MKE-P37: SMK_MODEL), tools/build.py */
+#define FELUCCA_ID SMK_MODEL "_4300"            /* SMK-37 Pro_43XY (Elite, MKE-P37: SMK_MODEL), tools/build.py */
 #else
-#define FELUCCA_ID "FM-1_9500"                  /* package identity: 95XY = OberVave X.Y, 9500 a dev build (tools/build.py) */
+#define FELUCCA_ID "FM-1_4300"                  /* package identity: 43XY = Rick Wright X.Y, 4300 a dev build (tools/build.py);
+                                                 * OberVave's own is FM-1_95XY and stays its */
 #endif
 #endif
 #ifndef APP_VER
@@ -207,7 +210,9 @@ static void ota_commit(const uint8_t *parm)
 
 /* ---- settings: [magic][length][crc32] then the bytes; settings_save erases the sector (~50 ms with
  * the interrupts off: the sound drops out), so save when nothing plays, not on every knob step */
-#define SETTINGS_MAGIC 0x59474E44u              /* "DNGY" */
+#define SETTINGS_MAGIC 0x54535752u              /* "RWST": Rick Wright's sectors (settings, programs, blobs). Dinghy's
+                                                 * and OberVave's "DNGY" sectors do not load here: their patch layout
+                                                 * is another; each region starts empty and is rewritten at its first save */
 static uint32_t crc32(const uint8_t *p, uint32_t n)
 {
     uint32_t c = 0xFFFFFFFFu, k;
@@ -250,7 +255,7 @@ static int blob_save(uint32_t i, const void *p, uint32_t n) { return i < NBLOB ?
 /* slot i (0..NBLOB-1): SLOT_SECT sectors for something bigger than one (OberVave 3.0: a pattern of four tracks and
  * its sounds), two pieces one after the other: [magic][a's length][b's length][crc32 of both] then a, then b.
  * slot_load reads straight into a and b (no buffer that big): on -1 they hold rubbish, the caller starts afresh */
-#define SLOT_MAGIC 0x544F4C53u                  /* "SLOT" */
+#define SLOT_MAGIC 0x4C535752u                  /* "RWSL" (OberVave's: "SLOT"; its patterns carry sounds in its layout) */
 #define SLOT_MAX (SLOT_SECT * 0x1000u - 16u)
 static uint32_t crc32_more(uint32_t c, const uint8_t *p, uint32_t n)   /* (crc32's inner loop, to go on over b) */
 {
@@ -412,6 +417,17 @@ static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static volatile int32_t master_q12 = 2048;
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);
+/* (Rick Wright) the audio interrupt timed as a whole, TIMER4 ticks (hal/fm1_time.h): from its entry to the half's
+ * acknowledge. au_xrun: it took longer than the half it was filling plays (the DMA is already reading it: an
+ * underrun). au_late: it began more than 1.25 halves after the one before (held off by a masked section or a
+ * higher interrupt; a flash erase does this by design). The app shows them (obervave.c draw_meter). */
+#define AU_HALF_TICKS (HALF_FRAMES * (1000000u * FM1_TICKS_PER_US / 100u) / (FS / 100u))   /* 139,319 */
+static volatile uint32_t au_isr_us, au_isr_max, au_xrun, au_late;
+static uint32_t au_t_prev, au_seen;
+static void au_meter_reset(void) { au_isr_max = au_xrun = au_late = 0; }
+#define AU_XRUN au_xrun
+#define AU_LATE au_late
+#define AU_ISR_MAX au_isr_max
 
 void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) */
 {
@@ -421,7 +437,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
         int32_t *o = &abuf[fm1_audio_free_half() * HALF_WORDS];
-        uint32_t i, b;
+        uint32_t i, b, au_t0 = fm1_ticks(), au_d;
+        if (au_seen && (uint32_t)(au_t0 - au_t_prev) > AU_HALF_TICKS + AU_HALF_TICKS / 4u) au_late++;
+        au_t_prev = au_t0; au_seen = 1;
         for (i = 0; i < HALF_WORDS; i++)
             o[i] = 0;
         UAC_ONLY(uac_render_start());
@@ -434,6 +452,10 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
+        au_d = fm1_ticks() - au_t0;
+        au_isr_us = au_d / FM1_TICKS_PER_US;
+        if (au_isr_us > au_isr_max) au_isr_max = au_isr_us;
+        if (au_d > AU_HALF_TICKS) au_xrun++;
         fm1_audio_ack_half();
     }
     in_audio = 0;

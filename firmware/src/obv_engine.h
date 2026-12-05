@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: one engine per track (P_ENGINE) - the dispatch
+ * at note on / off (voice_trigger, voice_release), per control block (block_globals, voice_block) and at render
+ * (engine_audio); rw_lead.h and rw_strings.h are the two new engines. ENG_CLASSIC is the code below, unchanged. */
 /* The engine: 8 voices for four sounds (one per track) in the audio ISR, as the originals' eight voice cards. The main
  * loop sends note events through a ring and writes the live patches and the controllers; the ISR owns the voices, the
  * held-note lists, the arpeggiators and the sustain. */
@@ -19,7 +22,9 @@ enum { E_IDLE, E_ATT, E_DEC, E_SUS, E_REL };
 typedef struct { uint32_t stage; int32_t level; } env_t;   /* level Q24 */
 
 typedef struct {
-    osc_t o1, o2;
+    osc_t o1, o2, o3;                           /* (o3: the LEAD engine's third oscillator, rw_lead.h) */
+    uint32_t inc3;
+    int32_t fbz, fbdc;                          /* (LEAD) the feedback path: the last output, its DC */
     uint32_t noise;
     env_t fe, ae;
     svf_state_t f1;
@@ -114,6 +119,8 @@ typedef struct {
     int32_t cut_sm, reso_sm;                    /* CUTOFF and RESO slewed (Q8), ~25 ms: a CC sweep in semitone steps glides */
     int32_t bend_sm;                            /* the bend slewed (Q16 semitones), ~6 ms: a wheel in coarse steps glides */
     uint32_t pw1_base, pw2_base, w1, w2, ftype, sync_on, xmod_q, glide_k;
+    uint32_t eng;                               /* (Rick Wright) the track's engine this block, ENG_* */
+    int32_t lvl3, det3_8, fb_q;                 /* (LEAD) OSC 3's level, its detune (Q8 semitones), the feedback 0..127 */
 } part_t;
 static part_t pt[NPART] = {{&live_p[0], 0, 0, 0, 0, 60 << 16}, {&live_p[1], 0, 0, 0, 0, 60 << 16},
                             {&live_p[2], 0, 0, 0, 0, 60 << 16}, {&live_p[3], 0, 0, 0, 0, 60 << 16}};
@@ -157,9 +164,20 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     voice_pan(v, pan);
 }
 
+/* (Rick Wright) the engine of a track's sound, and the voice mode it plays in: the LEAD is always MONO */
+static inline uint32_t part_engine(uint32_t part) { return patch_engine(pt[part].p->v); }
+static inline uint32_t part_mode(uint32_t part)
+{
+    return part_engine(part) == ENG_LEAD ? (uint32_t)M_MONO : pt[part].p->v[P_MODE];
+}
+static void str_note_on(uint32_t p, uint32_t note, uint32_t vel);   /* the STRINGS engine: its own keys (rw_strings.h) */
+static void str_note_off(uint32_t p, uint32_t note);
+static void str_release_part(uint32_t p);
+static int str_quiet(void);
+
 static int part_grouped(uint32_t part)
 {
-    uint32_t m = pt[part].p->v[P_MODE];
+    uint32_t m = part_mode(part);
     return m == M_MONO || m == M_UNISON;
 }
 
@@ -210,7 +228,7 @@ static void group_pick(uint32_t part, uint32_t n, uint8_t *g)
 
 static uint32_t uni_count(uint32_t part)
 {
-    uint32_t m = pt[part].p->v[P_MODE];
+    uint32_t m = part_mode(part);
     return m == M_MONO ? 1u : m == M_UNISON ? (uint32_t)clampi(pt[part].p->v[P_UNI_N], 1, (int32_t)NV) : 0u;
 }
 static uint8_t grp_v[NPART][NV];                /* each sound's group: its cards, in spread order */
@@ -219,8 +237,13 @@ static uint32_t grp_n[NPART];
 static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 {
     const uint8_t *pv = pt[part].p->v;
-    uint32_t mode = pv[P_MODE], n, i, legato = 0;
+    uint32_t mode = part_mode(part), n, i, legato = 0;
     int32_t det = (pv[P_UNI_DET] * pv[P_UNI_DET]) >> 6, spread = pv[P_SPREAD];
+    if (part_engine(part) == ENG_STRINGS) {     /* (Rick Wright) paraphonic: no voice card */
+        str_note_on(part, note, vel);
+        pt[part].last_pitch16 = NOTE16(note);
+        return;
+    }
     if (mode == M_POLY) {
         uint32_t v = voice_alloc(part);
         voice_start(&vc[v], part, note, vel, 0, (PAN_CARD[v % NCARD] * spread) >> 7);
@@ -277,7 +300,13 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
 {
     const uint8_t *pv = pt[part].p->v;
-    uint32_t v, mode = pv[P_MODE];
+    uint32_t v, mode = part_mode(part);
+    str_note_off(part, note);                   /* (Rick Wright) a STRINGS key, if it is one (also after an engine change) */
+    if (part_engine(part) == ENG_STRINGS) {     /* (a card that still sounds from before the engine was chosen: let go too) */
+        for (v = 0; v < NV; v++)
+            if (vc[v].gate && vc[v].note == note && vc[v].part == part) vc[v].gate = 0;
+        return;
+    }
     if ((mode == M_MONO || mode == M_UNISON) && !from_arp && nheld[part] && pv[P_ARP_MODE] == A_OFF) {
         uint32_t n = grp_n[part], i;
         voice_t *v0 = &vc[grp_v[part][0]];
@@ -301,12 +330,14 @@ static void voices_release_all(void)
 {
     uint32_t v;
     for (v = 0; v < NV; v++) vc[v].gate = 0;
+    for (v = 0; v < NPART; v++) str_release_part(v);
 }
 static void voices_release_part(uint32_t part)
 {
     uint32_t v;
     for (v = 0; v < NV; v++)
         if (vc[v].part == part) vc[v].gate = 0;
+    str_release_part(part);
 }
 
 static int seq_phase(uint32_t *ph);             /* the sequencer (its file): running, and where in the beat (frames) */
@@ -627,6 +658,13 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     g->sync_on = pv[P_SYNC];
     d = pv[P_XMOD]; g->xmod_q = (uint32_t)((d * d) >> 7);
     g->glide_k = GLIDE_K[pv[P_GLIDE]];
+    g->eng = patch_engine(pv);                  /* (Rick Wright) */
+    if (g->eng == ENG_LEAD) {
+        g->ftype = F_LP24;                      /* always the ladder; no sync, no cross-mod (rw_lead.h) */
+        d = pv[P_X1]; g->lvl3 = (d * d) >> 7;
+        g->det3_8 = pv[P_X2] >> 1;              /* 0 .. 63/256 semitone: up to +25 cents */
+        g->fb_q = pv[P_X3];
+    }
 }
 
 static inline uint32_t pw_mod(uint32_t base, int32_t mod)
@@ -637,6 +675,7 @@ static inline uint32_t pw_mod(uint32_t base, int32_t mod)
     return (uint32_t)p;
 }
 
+static void lead_block(voice_t *v, const part_t *g, int32_t p1);   /* (rw_lead.h) */
 static void voice_block(voice_t *v, uint32_t card)
 {
     const part_t *g = &pt[v->part];
@@ -691,6 +730,7 @@ static void voice_block(voice_t *v, uint32_t card)
         + ((v->drift * vint) >> 7);             /* the vintage walk on the cutoff too: ~1/4 semitone at the default */
     if (g->ftype == F_LP24) lad_coef(&v->lc, cut, g->lad_k);
     else svf_coef(&v->c1, cut, g->reso_k);
+    if (g->eng == ENG_LEAD) lead_block(v, g, p1);
     /* amp */
     velg = 32767 - ((((127 - (int32_t)v->vel) * (int32_t)pv[P_VEL_AMP]) >> 7) * 258);
     trem = 32767 - (((32767 - lfo) * g->lfo_ad) >> 8);
@@ -750,6 +790,9 @@ static void voice_render(voice_t *v, int32_t *out)
     (void)o2n;
 }
 
+#include "rw_lead.h"                           /* (Rick Wright) the LEAD engine's voice */
+#include "rw_strings.h"                        /* the STRINGS engine */
+
 /* the mixer: each sound into its own bus, then by its level and pan to the output, and by its three sends into the
  * effects (VIBE: chorus, delay, reverb side by side, as return tracks; their MIX = the return's level) */
 static int32_t bus[NPART][2u * HALF_FRAMES], snd_c[HALF_FRAMES], snd_d[HALF_FRAMES], snd_r[HALF_FRAMES], snd_v[HALF_FRAMES];
@@ -781,8 +824,11 @@ static void engine_audio(int32_t *out, uint32_t n)
             p = vc[v].part % NPART;
             used |= 1u << p;
             voice_block(&vc[v], v);
-            voice_render(&vc[v], bus[p] + 2u * b);
+            if (pt[p].eng == ENG_LEAD) lead_render(&vc[v], bus[p] + 2u * b);
+            else voice_render(&vc[v], bus[p] + 2u * b);
         }
+        for (p = 0; p < NPART; p++)             /* (Rick Wright) the STRINGS engines: per track, outside the cards */
+            if (str_render(p, bus[p] + 2u * b)) used |= 1u << p;
     }
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
@@ -848,6 +894,7 @@ static int engine_quiet(void)                   /* nothing sounds: a flash erase
     uint32_t v;
     for (v = 0; v < NV; v++)
         if (vc[v].ae.stage != E_IDLE || vc[v].gate) return 0;
+    if (!str_quiet()) return 0;
     return nq_r == nq_w;
 }
 
@@ -858,6 +905,7 @@ static void engine_init(void)
         vc[v].noise = 0x12345678u * (v + 1u) + 0x9E3779B9u;
         vc[v].o1.ph = xorshift(&vc[v].noise);  /* free-running oscillators start anywhere */
         vc[v].o2.ph = xorshift(&vc[v].noise);
+        vc[v].o3.ph = xorshift(&vc[v].noise);
         vc[v].gl = vc[v].gr = 2896;
     }
     for (v = 0; v < NPART; v++) {
