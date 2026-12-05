@@ -1,5 +1,26 @@
 # Changelog
 
+## Rick Wright 0.3 – 2026-12-05
+
+Still a build for one unit, not a release. After the first hour on the real FM-1 with 0.2.
+
+- **One loudness for the bank.** All 48 programs are balanced to program 5 (WELCOME) by measurement: the mean of the
+  ITU-R BS.1770 programme loudness and the largest momentary loudness of a phrase of the kind each is made for, with
+  no program's peak above WELCOME's. From a spread of 13 dB to under 4; where a sound's peaks would have had to pass
+  WELCOME's it stays a little quieter (the list is in PHASE2B_REPORT.md).
+- **VOLUME goes further.** 0-100 is what it was; 101-127 now climbs 2/3 dB a step to +18 dB (it stopped at +4).
+  A sound saved with VOLUME above 100 in 0.1 or 0.2 is louder now: turn it down once.
+- **A soft output stage per track**, before the fader: linear to 3 dB under WELCOME's peaks, a tanh above that ends
+  there. A hard chord or a struck note rounds off in it; the output stage and the MASTER's limiter are a safety net.
+- **STRINGS sum gently**: the keys' sum x n^-3/8 (about the square root), the count followed fast up and slowly
+  down. One key to the whole keyboard is 4-5 dB now, not 14 into the limiter.
+- **The browser passes over empty user slots**: it cycles through the 48 factory programs and the user slots that hold
+  a saved sound; the counts and the bank knob follow. The save dialog still offers every user slot (EMPTY).
+- The splash's subtitle is `RICK WRIGHT · AN FM-1 TRIBUTE` (one constant, `RW_TAGLINE` in `rw_ui.h`); the small font
+  gained a middle dot.
+- Three sounds retouched for more body against their attack: ON THE RUN, BRICK PT 2, ALLONS-Y.
+- Identity `FM-1_4303`, package `rick-wright-0.3.fwsc`.
+
 ## Rick Wright 0.2 – 2026-12-05
 
 Still a build for one unit, not a release.

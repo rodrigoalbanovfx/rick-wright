@@ -225,6 +225,7 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)
     mq_r++;
     return 1;
 }
+static int32_t host_pre_pk[4];                  /* (Rick Wright 0.3) each track's largest level before its output stage (obv_engine.h trk_sat) */
 static void midi_send(uint32_t st, uint32_t d1, uint32_t d2) { printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2); }
 
 static void app_audio(int32_t *out, uint32_t n);
@@ -333,6 +334,7 @@ static void write_wav(void)
     fwrite(wav, 4, wav_n, f);
     fclose(f);
     printf("sound  -> %s (%u frames)\n", name, wav_n);
+    printf("trkpre %d %d %d %d\n", host_pre_pk[0], host_pre_pk[1], host_pre_pk[2], host_pre_pk[3]);   /* (Rick Wright 0.3) */
 }
 
 /* OBV_PERF=1: the instructions the renders take, per sample (Linux perf counter; the chip runs other code, but

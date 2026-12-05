@@ -106,13 +106,17 @@ static uint32_t rnd_state = 0x9E3779B9u;
 
 /* ---- the four sounds as the ISR sees them: the patch, its LFO (global per sound, as the originals'), the numbers
  * derived from the patch once per block */
+/* (Rick Wright 0.3) VOLUME 100..127: 2^((v - 100) / 9), Q12 */
+static const uint16_t VOL_BOOST_Q12[28] = {4096, 4424, 4778, 5161, 5574, 6020, 6502, 7023, 7585, 8192, 8848, 9556, 10321, 11148, 12040, 13004, 14045, 15170, 16384, 17696, 19112, 20643, 22295, 24080, 26008, 28090, 30339, 32768};
+static inline int64_t clampi64(int64_t v) { return v < -1000000 ? -1000000 : v > 1000000 ? 1000000 : v; }
+
 typedef struct {
     const patch_t *p;
     uint32_t lfo_ph, lfo_rnd_a, lfo_rnd_b;
     int32_t lfo_val;                            /* this block, Q15 */
     int32_t last_pitch16;                       /* where a glide starts from */
     int32_t fenv_amt, keytrk, velflt, lfo_pd, lfo_fd, lfo_pwd, lfo_ad, wheel_q, bend8, env_o2, det_fine8;
-    int32_t lvl1, lvl2, lvln, drive_q12, reso_k, lad_k, vint, sus_f, sus_a, gain_q12, morph_q;
+    int32_t lvl1, lvl2, lvln, drive_q12, reso_k, lad_k, vint, sus_f, sus_a, gain_q12, boost_q12, morph_q;
     int32_t cut_sm, reso_sm;                    /* CUTOFF and RESO slewed (Q8), ~25 ms: a CC sweep in semitone steps glides */
     int32_t bend_sm;                            /* the bend slewed (Q16 semitones), ~6 ms: a wheel in coarse steps glides */
     uint32_t pw1_base, pw2_base, w1, w2, ftype, sync_on, xmod_q, glide_k;
@@ -648,8 +652,10 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     g->vint = pv[P_VINTAGE];
     g->sus_f = pv[P_FS] * (ENV_ONE / 127);
     g->sus_a = pv[P_AS] * (ENV_ONE / 127);
-    d = pv[P_VOLUME];
-    g->gain_q12 = (d * d) >> 2;                 /* (x CC 7 at the output: as VOLUME x CC 7 squared was) */
+    d = pv[P_VOLUME];                           /* (Rick Wright 0.3) to 100 the square law as it was; 101..127 go on in
+                                                 * steps of 2/3 dB to +18 dB, taken in the mixer (the track's boost) */
+    g->gain_q12 = d <= 100 ? (d * d) >> 2 : 2500;   /* (x CC 7 at the output: as VOLUME x CC 7 squared was) */
+    g->boost_q12 = d <= 100 ? 4096 : VOL_BOOST_Q12[d - 100];
     g->pw1_base = ((uint32_t)pv[P_O1_PW] << 25) + (1u << 24);
     g->pw2_base = ((uint32_t)pv[P_O2_PW] << 25) + (1u << 24);
     g->w1 = pv[P_O1_WAVE];
@@ -800,6 +806,23 @@ static int32_t bus[NPART][2u * HALF_FRAMES], snd_c[HALF_FRAMES], snd_d[HALF_FRAM
 static volatile uint32_t ui_trk_peak[NPART];   /* (VIBE) each track's peak after its fader, for the mixer's meters (the UI takes it) */
 static int32_t mix_g[NPART];                    /* the level as it moves (Q12, slewed per block: no zipper) */
 
+static int32_t mix_b[NPART] = {4096, 4096, 4096, 4096};   /* (Rick Wright 0.3) the track's boost as it moves, Q12 */
+
+/* (Rick Wright 0.3) the track's output stage, before its fader: linear to TRK_KNEE, then a tanh that ends at TRK_CEIL.
+ * The ceiling is where program 5's (WELCOME's) own peaks stand before this stage (15,600; the knee 3 dB under it), so
+ * no sound leaves a track above the level the bank is balanced to: a hard chord or a struck note rounds off here, as
+ * a mixer's channel does, and the output stage and the MASTER's limiter behind it are a safety net. */
+#define TRK_KNEE 10900
+#define TRK_CEIL 15600
+static inline __attribute__((always_inline)) int32_t trk_sat(int32_t x)
+{
+    int32_t a = x < 0 ? -x : x;
+    if (a <= TRK_KNEE) return x;
+    if (a > 1000000) a = 1000000;
+    a = TRK_KNEE + ((softclip(((a - TRK_KNEE) * (32768 * 128 / (TRK_CEIL - TRK_KNEE))) >> 7) * (TRK_CEIL - TRK_KNEE)) >> 15);
+    return x < 0 ? -a : a;
+}
+
 static void engine_audio(int32_t *out, uint32_t n)
 {
     uint32_t b, v, i, p, used = 0;
@@ -832,18 +855,27 @@ static void engine_audio(int32_t *out, uint32_t n)
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
         uint32_t pos = (uint32_t)(clampi(ctl_mix_pan[p], -64, 64) + 64);
-        if (!(used >> p & 1u)) { mix_g[p] = target; continue; }
+        int32_t b0 = mix_b[p], bt = pt[p].boost_q12;
+        if (!(used >> p & 1u)) { mix_g[p] = target; mix_b[p] = bt; continue; }
         mix_g[p] += (target - g0) / 2;
+        mix_b[p] += (bt - b0) / 2;
         gl = PAN_Q12[128u - pos] * 4096 / 2896; /* (centre = unity: the pan law's -3 dB taken back) */
         gr = PAN_Q12[pos] * 4096 / 2896;
         gl = gl > 4096 ? 4096 : gl; gr = gr > 4096 ? 4096 : gr;
         sc = ctl_mix_cho[p]; sd = ctl_mix_dly[p]; sr = ctl_mix_rev[p]; sv = ctl_mix_drv[p];
         {
         int32_t g = g0 << 8, dg = ((mix_g[p] - g0) << 8) / (int32_t)n;   /* (the level glides over the half, Q8) */
+        int32_t bq = b0 << 8, db = ((mix_b[p] - b0) << 8) / (int32_t)n;   /* (and VOLUME's boost with it) */
         uint32_t pk = 0;
-        for (i = 0; i < n; i++, g += dg) {
-            int32_t l = (int32_t)(((int64_t)bus[p][2u * i] * (g >> 8) >> 12) * gl >> 12), r = (int32_t)(((int64_t)bus[p][2u * i + 1u] * (g >> 8) >> 12) * gr >> 12);
+        for (i = 0; i < n; i++, g += dg, bq += db) {
+            int32_t xl = (int32_t)clampi64(((int64_t)bus[p][2u * i] * (bq >> 8)) >> 12), xr = (int32_t)clampi64(((int64_t)bus[p][2u * i + 1u] * (bq >> 8)) >> 12);
+            int32_t sl = trk_sat(xl), sr2 = trk_sat(xr);
+            int32_t l = (int32_t)(((int64_t)sl * (g >> 8) >> 12) * gl >> 12), r = (int32_t)(((int64_t)sr2 * (g >> 8) >> 12) * gr >> 12);
             int32_t m = (l + r) >> 1;
+#ifdef OBV_HOST
+            if ((xl < 0 ? -xl : xl) > host_pre_pk[p]) host_pre_pk[p] = xl < 0 ? -xl : xl;
+            if ((xr < 0 ? -xr : xr) > host_pre_pk[p]) host_pre_pk[p] = xr < 0 ? -xr : xr;
+#endif
             uint32_t al = (uint32_t)(l < 0 ? -l : l), ar = (uint32_t)(r < 0 ? -r : r);
             if (al > pk) pk = al;
             if (ar > pk) pk = ar;

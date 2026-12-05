@@ -151,6 +151,8 @@ static void rw_footer(const char *s, uint16_t c)
 /* a scene written in screen coordinates, sent as strips of rows y0 .. y0 + h - 1 (h <= 120) */
 #define RW_STRIP(y0, h, scene) do { cv_begin(240, (h), C_BLACK); cv_oy = -(int32_t)(y0); scene; cv_oy = 0; cv_blit(0, (y0)); } while (0)
 
+#define RW_MIDDOT "\xB7"                       /* FONT_S's middle dot (gfx.c glyph) */
+#define RW_TAGLINE APP_NAME " " RW_MIDDOT " AN FM-1 TRIBUTE"   /* the splash's subtitle: the one place to reword it */
 /* ---- the splash: the name, a prism with its beam and spectrum, a ringed moon, a few stars. Our own line art */
 static void rw_splash_scene(void)
 {
@@ -168,7 +170,7 @@ static void rw_splash_scene(void)
     rw_ring(202, 79, 10, RW_MUTED);
     rw_ring(202, 79, 13, RW_RULE);
     for (i = 0; i < 6; i++) cv_pset(STAR[i][0], STAR[i][1], RW_MUTED);
-    rw_centre(183, &FONT_S, "A KEYBOARD TRIBUTE", RW_CREAM);
+    rw_centre(183, &FONT_S, RW_TAGLINE, RW_CREAM);
     rw_centre(202, &FONT_S, "FIRMWARE " APP_VER " / GPL-3.0", RW_MUTED);
     cv_line(12, 220, 227, 220, RW_RULE);
     rw_centre(223, &FONT_S, "BUILT ON OBERVAVE", RW_MUTED);

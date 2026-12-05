@@ -1008,13 +1008,32 @@ static void patch_name(char *d, const uint8_t *pv)   /* the sound's name without
  * so PREVIEW is heard; SELECT keeps it, HOME brings back the sound that was there, changes and all */
 static uint32_t br_slot, br_keep_prog, br_keep_ed;
 static patch_t br_keep;
-static void bank_of(uint32_t n, uint32_t *first, uint32_t *count, const char **name)
+/* (Rick Wright 0.3) what the browser shows: the factory's programs and the user's slots that hold a saved sound. An
+ * empty slot (INIT) is passed over - except the one the track is on, so the browser always has a place to stand. The
+ * save dialog still offers every user slot. */
+static int br_shown(uint32_t n) { return n < NFACT || psect[n / PS_N].used[n % PS_N] || n == br_keep_prog; }
+static uint32_t br_step(uint32_t n, int32_t e)  /* e places on among the shown ones, round the end */
+{
+    uint32_t k, guard;
+    for (k = (uint32_t)(e < 0 ? -e : e); k; k--)
+        for (guard = NPROG; guard; guard--) {
+            n = (n + (e < 0 ? NPROG - 1u : 1u)) % NPROG;
+            if (br_shown(n)) break;
+        }
+    return n;
+}
+/* slot n's bank: its first slot, its name, how many of its programs are shown and which of them n is (from 0) */
+static void bank_of(uint32_t n, uint32_t *first, uint32_t *count, const char **name, uint32_t *pos)
 {
     static const char *const BN[3] = {"BANK 1 / DAWN", "BANK 2 / PRISM", "BANK 3 / USER"};
-    uint32_t b = n < NFACT / 2u ? 0u : n < NFACT ? 1u : 2u;
-    *first = b == 0u ? 0u : b == 1u ? NFACT / 2u : NFACT;
-    *count = b == 0u ? NFACT / 2u : b == 1u ? NFACT - NFACT / 2u : NPROG - NFACT;
+    uint32_t b = n < NFACT / 2u ? 0u : n < NFACT ? 1u : 2u, f, last, i, c = 0, at = 0;
+    f = b == 0u ? 0u : b == 1u ? NFACT / 2u : NFACT;
+    last = b == 0u ? NFACT / 2u : b == 1u ? NFACT : NPROG;
+    for (i = f; i < last; i++)
+        if (br_shown(i)) { if (i == n) at = c; c++; }
+    *first = f; *count = c;
     if (name) *name = BN[b];
+    if (pos) *pos = at;
 }
 static void track_sound(uint32_t t, const patch_t *p, uint32_t prog, uint32_t edited)
 {
@@ -1036,17 +1055,24 @@ static void browser_open(int32_t e)
     uint32_t t = seq_trk % NTRK;
     br_keep = live_p[t]; br_keep_prog = trk_prog[t]; br_keep_ed = trk_edited[t];
     br_slot = trk_prog[t];
-    if (e) browser_show((uint32_t)((int32_t)br_slot + e + (int32_t)NPROG * 4) % NPROG);
+    if (e) browser_show(br_step(br_slot, e));
     req_page = PG_BROWSER + 1u;
 }
-static void browser_turn(int32_t e) { browser_show((uint32_t)((int32_t)br_slot + e + (int32_t)NPROG * 4) % NPROG); }
+static void browser_turn(int32_t e) { browser_show(br_step(br_slot, e)); }
 static void browser_bank(int32_t e)             /* the same place in the next / the last bank */
 {
-    uint32_t f, c, f2, c2, pos;
-    bank_of(br_slot, &f, &c, 0);
-    pos = br_slot - f;
-    bank_of(e > 0 ? (f + c) % NPROG : (f + NPROG - 1u) % NPROG, &f2, &c2, 0);
-    browser_show(f2 + (pos < c2 ? pos : c2 - 1u));
+    static const uint8_t BF[3] = {0, NFACT / 2u, NFACT};
+    uint32_t f, c, f2, c2, pos, b, k, n;
+    bank_of(br_slot, &f, &c, 0, &pos);
+    b = f == 0u ? 0u : f < NFACT ? 1u : 2u;
+    for (k = 0; k < 3u; k++) {                  /* the next bank that shows anything (the user's may be empty) */
+        b = (b + (e > 0 ? 1u : 2u)) % 3u;
+        bank_of(BF[b], &f2, &c2, 0, 0);
+        if (c2) break;
+    }
+    if (pos >= c2) pos = c2 - 1u;
+    for (n = f2; !br_shown(n); n++) ;           /* its first shown slot, then pos places on */
+    browser_show(pos ? br_step(n, (int32_t)pos) : n);
 }
 static void browser_cancel(void) { track_sound(seq_trk % NTRK, &br_keep, br_keep_prog, br_keep_ed); }
 
@@ -1206,12 +1232,12 @@ static void draw_main(void)
         tc = RW_CREAM;
     }
     else if (page == PG_BROWSER) {
-        uint32_t f, c;
+        uint32_t f, c, at;
         const char *bn;
-        bank_of(br_slot, &f, &c, &bn);
+        bank_of(br_slot, &f, &c, &bn, &at);
         title[0] = 0; scat(title, "PRESETS");
         sub[0] = 0; scat(sub, bn);
-        fmt_n3(tag, br_slot - f + 1u); scat(tag, "/"); fmt_n3(tag + 4, c);
+        fmt_n3(tag, at + 1u); scat(tag, "/"); fmt_n3(tag + 4, c);
         tc = RW_CREAM;
     }
     else if (page == PG_SAVE) { title[0] = 0; scat(title, "SAVE"); sub[0] = 0; scat(sub, "STORE CURRENT SOUND"); tag[0] = 0; tc = RW_YELLOW; }
@@ -1326,19 +1352,21 @@ static void draw_main(void)
     } else if (body == BODY_BROWSER) {
         rw_browser_t b;
         patch_t q;
-        uint32_t f, c;
-        bank_of(br_slot, &f, &c, 0);
+        uint32_t f, c, at, nb;
+        bank_of(br_slot, &f, &c, 0, &at);
         fmt_n3(b.num, br_slot + 1u);
         patch_name(b.name, pv);
         b.engine = eng == ENG_CLASSIC ? "POLY" : ENGINE_NAME[eng];
         b.state = br_slot == br_keep_prog ? "LOADED" : "PREVIEW";
-        prog_get((br_slot + NPROG - 1u) % NPROG, &q);
-        fmt_n3(b.prev, (br_slot + NPROG - 1u) % NPROG + 1u); scat(b.prev, " "); patch_name(b.prev + 4, q.v);
-        prog_get((br_slot + 1u) % NPROG, &q);
-        fmt_n3(b.next, (br_slot + 1u) % NPROG + 1u); scat(b.next, " "); patch_name(b.next + 4, q.v);
+        nb = br_step(br_slot, -1);              /* the neighbours: the shown ones before and after */
+        prog_get(nb, &q);
+        fmt_n3(b.prev, nb + 1u); scat(b.prev, " "); patch_name(b.prev + 4, q.v);
+        nb = br_step(br_slot, 1);
+        prog_get(nb, &q);
+        fmt_n3(b.next, nb + 1u); scat(b.next, " "); patch_name(b.next + 4, q.v);
         b.accent = RW_ENGINE_C[eng];
-        b.pos = br_slot - f; b.count = c;
-        h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng, b.name), b.state), b.next)) | 1u;
+        b.pos = at; b.count = c;
+        h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next)) | 1u;
         if (h != k_body) { k_body = h; rw_browser(&b); }
     } else {
         rw_save_t s;

@@ -14,6 +14,7 @@
  *                    together, so one test (the highest octave that sounds) finds them all
  *   keying           paraphonic, as the original: each key has its own attack / release (the patch's AMP ENV attack
  *                    and release), 8' and 4' registers (levels X1 and X2)
+ *   summing          (0.3) the sum of the keys x about 1 / sqrt(how many sound): see str_render
  *   tone             the sum through one 12 dB low-pass (CUTOFF) and a fixed 110 Hz high-pass
  *   ensemble         one delay line, three taps modulated by two three-phase LFOs (0.63 Hz and 6.1 Hz, the taps
  *                    120 degrees apart): the BBD chorus that makes the sound. X3 fades from dry to the three taps;
@@ -50,6 +51,7 @@ typedef struct {
     int32_t d[3];                               /* the taps' delays now, Q8 samples */
     int32_t lp1, lp2, hp;
     int32_t y, yf;                              /* the integrator (leaky, 7 Hz) and its fraction (Q7) */
+    int32_t nf16, comp;                         /* (0.3) how many keys sound, followed (Q16), and the gain it gives (Q12) */
     int32_t dcar, ccar, cprev, scar;            /* the last sample's step, its correction so far, the correction of the
                                                  * one before, the last block's slope: the output runs one sample behind */
 } strpart_t;
@@ -115,6 +117,16 @@ static int str_quiet(void)
     return 1;
 }
 
+static uint32_t str_isqrt(uint32_t v)           /* the integer square root, v < 2^24 */
+{
+    uint32_t r = 0, bit = 1u << 22;
+    for (; bit; bit >>= 2) {
+        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; }
+        else r >>= 1;
+    }
+    return r;
+}
+
 /* one control block (CTL frames) of track p's strings into its bus; 0: silent, nothing added */
 static int str_render(uint32_t p, int32_t *out)
 {
@@ -124,9 +136,10 @@ static int str_render(uint32_t p, int32_t *out)
     int32_t acc[CTL], drop[CTL], corr[CTL + 1u], l8, l4, velk = pv[P_VEL_AMP], mod, G, ens, gain, t[3], dd[3], *line = str_line[p];
     int32_t jump = 0, slope = 0, ka, kr;
     uint32_t i, k, n, wd, pcs = 0, on = g->eng == ENG_STRINGS;
+    int32_t nsum = 0, c0, dc;
     uint16_t om[12];
     if (s->act[0] | s->act[1] | s->act[2] | s->act[3]) s->tail = STR_TAIL;
-    else if (!s->tail) return 0;
+    else if (!s->tail) { s->nf16 = 0; s->comp = 4096; return 0; }
     else s->tail--;
     /* the master oscillators' pitch: bend, tune, the LFO's vibrato and the wheel's, all keys together */
     mod = g->bend8 + ctl_tune8 + ((g->lfo_val * g->lfo_pd * 24) >> 15) + ((g->lfo_val * g->wheel_q * 4) >> 15);
@@ -152,6 +165,7 @@ static int str_render(uint32_t p, int32_t *out)
                 if (q->level < LEVEL_FLOOR) { q->level = 0; s->act[wd] &= ~(1u << (n & 31u)); }
             }
             a1 = ((q->level >> 9) * (32767 - ((((127 - (int32_t)q->vel) * velk) >> 7) * 258))) >> 15;
+            nsum += a1;
             da = a1 - q->amp;
             q->amp = (int16_t)a1;
             o8 = (n * 43u) >> 9;                /* n / 12 */
@@ -257,8 +271,26 @@ static int str_render(uint32_t p, int32_t *out)
     }
     ens = pv[P_X3];
     gain = g->gain_q12;
+    /* (0.3) the keys' sum is taken down by about the square root of how many sound (n^-3/8: keys that are not
+     * octaves of each other add as the square root by themselves, and with the full square root a chord came out no
+     * louder than one key): a chord is fuller than a note, not as many times louder. One key 0 dB, 3 keys -3.6 dB,
+     * 6 -5.8, 12 -8.1, 27 -10.7. The count is the keys' levels added up (a soft or a rising key counts less), followed fast
+     * upwards (12 ms) and slowly down (1.5 s) so a chord's release keeps its shape; never under one key */
+    {
+        int32_t tg = nsum << 1, nn;             /* Q16: one key at full level = 65534 */
+        uint32_t r;
+        if (tg > s->nf16) s->nf16 += ((tg - s->nf16) >> 5) + 1;
+        else s->nf16 -= ((s->nf16 - tg) >> 12) + (s->nf16 > tg);
+        nn = s->nf16 < 65536 ? 65536 : s->nf16;
+        r = str_isqrt((uint32_t)nn);            /* n^1/2, Q8: 256 .. 2897 */
+        r = str_isqrt(r << 8);                  /* n^1/4, Q8: 256 .. 861 */
+        r = (r * str_isqrt(r << 8)) >> 8;       /* n^3/8, Q8: 256 .. 1580 */
+        c0 = s->comp ? s->comp : 4096;
+        s->comp = (int32_t)(4096u * 256u / r);
+        dc = s->comp - c0;
+    }
     for (i = 0; i < CTL; i++) {
-        int32_t x = clampi(acc[i], -262144, 262143), l, r;
+        int32_t x = clampi((int32_t)(((int64_t)acc[i] * (c0 + ((dc * (int32_t)i) >> 4))) >> 12), -262144, 262143), l, r;
         s->lp1 += ((x - s->lp1) * G) >> 11;
         s->lp2 += ((s->lp1 - s->lp2) * G) >> 11;
         s->hp += (s->lp2 - s->hp) >> 6;

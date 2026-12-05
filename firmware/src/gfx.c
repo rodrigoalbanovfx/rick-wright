@@ -129,7 +129,9 @@ static uint32_t glyph(const felucca_font_t *f, uint32_t ch)
 {
     if (ch >= 'a' && ch <= 'z' && f->last < 'a')
         ch -= 32u;
-    if (ch < f->first || ch > f->last || (ch >= 127u && ch < 160u))
+    if (ch == 0xB7u && f->last == 127u)     /* (Rick Wright 0.3) the middle dot: FONT_S's glyph after '~' */
+        return 127u - f->first;
+    if (ch < f->first || ch > f->last || ch >= 127u)
         ch = '?';
     return ch - f->first;
 }
