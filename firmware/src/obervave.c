@@ -1407,7 +1407,11 @@ static void draw_main(void)
         b.accent = RW_ENGINE_C[eng];
         b.pos = at; b.count = c;
         h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next)) | 1u;
-        if (h != k_body) { k_body = h; rw_browser(&b); }
+        b.plvl = (int32_t)pr_lvl; b.pph = pr_ph;
+        if (h != k_body) { k_body = h; rw_browser(&b); k_prism = pr_lvl + 1u; t_fan = fm1_ms; }
+        else if (!sent && (k_prism != pr_lvl + 1u || fm1_ms - t_fan >= (pr_lvl ? 200u : 600u))) {   /* (0.5.2) the ornament alone */
+            k_prism = pr_lvl + 1u; t_fan = fm1_ms; pr_ph++; rw_bprism((int32_t)pr_lvl, pr_ph);
+        }
     } else {
         rw_save_t s;
         patch_t q;

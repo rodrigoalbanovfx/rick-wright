@@ -274,7 +274,46 @@ typedef struct {
     char prev[PATCH_NAME + 6], next[PATCH_NAME + 6];
     uint16_t accent;
     uint32_t pos, count;                        /* the slot's place in its bank, the bank's size: the rail */
+    int32_t plvl; uint32_t pph;                 /* (0.5.2) the ornament: its level 0..6 and the animation's step */
 } rw_browser_t;
+/* (0.5.2) An ornament in the browser's empty corner, right of the number and the engine's name and above the sound's
+ * name (88 x 42 at 140, 58: no text reaches it, the rail is at 230): a beam, a prism, six rays, as the play page's
+ * header and with the same manners - the level of what is heard (the preview) sets the beam's brightness and the
+ * rays' length, a bright stretch runs along the beam, the rays' ends flicker. One strip of its own: 3,696 pixels,
+ * 4.9 ms of SPI; sent at a change of level (ten a second at most), every 200 ms while there is sound, every 600 ms in
+ * silence (the beam's stretch alone moves), and never in the pass that sent anything else of the page. */
+#define RW_BP_X 140
+#define RW_BP_Y 58
+#define RW_BP_W 88
+#define RW_BP_H 42
+static void rw_bprism_scene(int32_t ox, int32_t level, uint32_t ph)
+{
+    int32_t i, x, head = 140 + (int32_t)(ph * 4u % 32u);
+    uint16_t c = level ? RW_CREAM : RW_MUTED, base = level ? rw_dim(RW_CREAM, 100u + (uint32_t)level * 14u) : RW_RULE;
+    cv_rect(140 - ox, 80, 21, 1, base);         /* the beam, and its bright stretch */
+    for (x = head - 7; x <= head; x++)
+        if (x >= 140 && x <= 160) cv_pset(x - ox, 80, c);
+    cv_line(161 - ox, 80, 179 - ox, 80, level ? RW_MUTED : RW_RULE);
+    cv_line(170 - ox, 62, 153 - ox, 95, c);
+    cv_line(153 - ox, 95, 187 - ox, 95, c);
+    cv_line(187 - ox, 95, 170 - ox, 62, c);
+    for (i = 0; i < 6; i++) {
+        uint32_t r = (ph * 2654435761u + (uint32_t)i * 40503u) * 2246822519u >> 16;
+        int32_t len = level ? 9 + level * 6 + (int32_t)(r % 4u) - 1 : 8;
+        uint16_t rc = level ? rw_dim(RW_SPECTRUM[i], 196u + (r >> 4) % 61u) : rw_dim(RW_SPECTRUM[i], 150);
+        int32_t y1 = 80 + len / 8 + ((2 * i - 5) * len) / 20;
+        cv_line(180 - ox, 80 + (i > 2), 180 + len - ox, y1, rc);
+        if (level > 1) cv_line(184 - ox, 80 + (i > 2) + 1, 180 + len - ox, y1 + 1, rc);
+    }
+}
+static void rw_bprism(int32_t level, uint32_t ph)
+{
+    cv_begin(RW_BP_W, RW_BP_H, C_BLACK);
+    cv_oy = -RW_BP_Y;
+    rw_bprism_scene(RW_BP_X, level, ph);
+    cv_oy = 0;
+    cv_blit(RW_BP_X, RW_BP_Y);
+}
 static void rw_browser_scene(const rw_browser_t *b)
 {
     cv_text(12, 60, &FONT_L, b->num, b->accent);
@@ -287,6 +326,7 @@ static void rw_browser_scene(const rw_browser_t *b)
     cv_text(12, 199, &FONT_S, "PRESETS: SCROLL", RW_CREAM);
     cv_line(231, 61, 231, 192, RW_RULE);
     cv_rect(230, 61 + (int32_t)(b->count > 1u ? b->pos * 119u / (b->count - 1u) : 0u), 3, 12, b->accent);
+    rw_bprism_scene(0, b->plvl, b->pph);
 }
 static void rw_browser(const rw_browser_t *b)
 {

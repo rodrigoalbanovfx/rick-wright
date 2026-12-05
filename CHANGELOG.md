@@ -1,5 +1,15 @@
 # Changelog
 
+## Rick Wright 0.5.2 – 2026-12-05
+
+One ornament on the screen; the audio is 0.5.1's bit for bit.
+
+- **The preset browser has a prism** in its empty corner (right of the number and the engine, above the name): a
+  beam, the prism, the rainbow. It follows the level of the preview as the play page's does, a bright stretch runs
+  along the beam and the rays flicker. It covers nothing: no text reaches that corner. One strip of 3,696 pixels
+  (4.9 ms of SPI), at a change of level, five times a second with sound, every 0.6 s in silence; main loop only.
+- Identity still `FM-1_4305`; the version reads `0.5.2`. Package `rick-wright-0.5.2.fwsc`.
+
 ## Rick Wright 0.5.1 – 2026-12-05
 
 The preset browser's controls only; the audio is 0.5's bit for bit.
