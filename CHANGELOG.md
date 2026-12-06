@@ -1,5 +1,16 @@
 # Changelog
 
+## Rick Wright 0.5.8 - 2026-12-05
+
+- **Silence: one travelling pulse.** The white comet comes in from the left, goes through the prism and comes out
+  on the right as the heart monitor's pen (flat, a small P-QRS-T, flat), its trail fading behind it; when pen and
+  trail have left at the right edge, a short pause, and a new comet is born at the left. Never a comet and a
+  trace at once. The trace is white with a little cyan (RGB 196, 240, 248, dimmed), no longer green. A key: the
+  idle pulse, wherever it is, gives way at once to 0.5.7's story (pulse, line, prism, rainbow).
+- **The beam passes behind the text**: on the play page's header the comet, the pulse and the line are not drawn
+  on the engine's name nor on the pixel around its letters.
+- The sound is 0.5.7's bit for bit.
+
 ## Rick Wright 0.5.7 – 2026-12-05
 
 - **The prisms tell one story** (the play page's header and the browser's centre). Silence: the comet, as before. A
