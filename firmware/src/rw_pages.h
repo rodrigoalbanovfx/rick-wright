@@ -501,6 +501,7 @@ static const char *page_hint(uint32_t pg)
 static void frame_head(const char *title, uint16_t tc, const char *right)
 {
     g_text(12, 6, &FONT_S, title, tc);
+    host_fits(228 - text_w(&FONT_S, right) - 12 - text_w(&FONT_S, title) - 6, 0, right);   /* (the two meet) */
     g_right(228, 6, &FONT_S, right, RW_MUTED);
     g_spectrum(29);
 }

@@ -71,9 +71,9 @@ int main(void)
     check("FL_JEDEC_OK: the SMK part 0xEB6014 and 0x856014 only", FL_JEDEC_OK(0xEB6014u) && FL_JEDEC_OK(0x856014u) &&
           !FL_JEDEC_OK(0u) && !FL_JEDEC_OK(0xFFFFFFu) && !FL_JEDEC_OK(0xEB6015u));
     smk_owner_tag(tag);
-    check("owner tag: \"SMK37DATA\" + the family, 16 bytes (" OBV_DATA_FAMILY ")",
-          !memcmp(tag, "SMK37DATA", 9) && !memcmp(tag + 9, OBV_DATA_FAMILY, sizeof OBV_DATA_FAMILY - 1u) &&
-          (sizeof OBV_DATA_FAMILY - 1u == 7u || tag[9 + sizeof OBV_DATA_FAMILY - 1u] == 0u));
+    check("owner tag: \"SMK37DATA\" + the family, 16 bytes (" RW_DATA_FAMILY ")",
+          !memcmp(tag, "SMK37DATA", 9) && !memcmp(tag + 9, RW_DATA_FAMILY, sizeof RW_DATA_FAMILY - 1u) &&
+          (sizeof RW_DATA_FAMILY - 1u == 7u || tag[9 + sizeof RW_DATA_FAMILY - 1u] == 0u));
     printf("%s\n", bad ? "SMK FLASH TEST FAILED" : "smk flash test passed");
     return bad != 0;
 }

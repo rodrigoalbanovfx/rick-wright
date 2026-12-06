@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Rodrigo Albano
- * Rick Wright - the effects, the output's limiter and the master (0.7). They take the place of obv_fx.h, the chain
- * the fork started from. The designs here are Rick Wright's own:
+ * Rick Wright - the effects, the output's limiter and the master (0.7). The designs here are Rick Wright's own:
  *
  *   the output's limiter  (new) the sum of the tracks and the effects passes a look-ahead limiter before the master: it
  *                         sees a peak 1.1 ms before it leaves and has the gain down by then, lets go in 80 ms. Its
@@ -21,11 +20,7 @@
  *   drive                 the fourth send: four characters, an exponential AMOUNT, TONE in equal steps of pitch
  *   master                DJ filter, drive, compressor, volume, ceiling (see MASTER below)
  *
- * What is kept from OberVave, on purpose and only until 0.8: the KNOB LAWS of chorus, echo and reverb - which value
- * of RATE, DEPTH, TIME, FEEDBACK, TONE, SIZE, DAMPING, PRE-DELAY and MIX means which rate, sweep, time, feedback,
- * corner, decay and level (the formulas in rw_fx_set, the chorus's 12 ms centre, the returns' 0.7). The 48 programs
- * were made and balanced with these laws; the reverb's decay per second and its level were matched to the old
- * plate's by measurement so that a program keeps its room. They go with the parameter table's rewrite.
+ * The knobs' laws are Rick Wright's own since 0.8 (rw_params.h, rw_fx_set).
  *
  * All lines are 16-bit in one buffer in .pool; the signals are on the output's scale (32768 = full). Integers only.
  * The names the main loop writes (ctl_dv_*, ctl_m_*, ui_out_peak, ui_prism_peak) are the ones it had. */

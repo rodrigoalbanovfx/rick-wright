@@ -9,6 +9,7 @@
  *   rw_scale.h      scale, chords, tunings                  rw_store.h    what survives a power-off
  *   rw_ui.h         colours, the prism, cards, the browser  rw_scene.h    pages drawn as scenes
  *   rw_pages.h      the pages                               rw_loops.h    the loops' screens and controls
+ *   rw_backup.h     the backup over USB
  *   gen/rw_bank.h   the factory programs (firmware/bank/factory.txt)
  *
  * It stands on the platform it was forked with (OberVave 3.6.1 by zvenson, on Felucca by Leo Kuroshita): platform.c
@@ -42,7 +43,7 @@ static void midi_rt(uint32_t st);
 #define MT_BLOCK_US (HALF_FRAMES * 1000000u / FS)
 #define MT_WINDOW (FS / HALF_FRAMES)
 static volatile uint32_t mt_last, mt_max, mt_avg, mt_peak, mt_over, mt_reset;
-#ifdef OBV_HOST                                 /* (tests/host.c has no audio interrupt to time) */
+#ifdef RW_HOST                                 /* (tests/host.c has no audio interrupt to time) */
 #define AU_XRUN 0u
 #define AU_LATE 0u
 #define AU_ISR_MAX 0u
@@ -62,7 +63,7 @@ static void app_audio(int32_t *out, uint32_t n)
     uint32_t t0 = MT_T0(), us;
 #endif
     engine_audio(out, n);
-#ifndef OBV_HOST
+#ifndef RW_HOST
     au_sounding = eng_sounding;                 /* (for the interrupt's meter: a late start in silence is the flash's) */
 #endif
 #ifdef MT_T0
@@ -83,6 +84,18 @@ static uint32_t slen(const char *s);
 #include "rw_scene.h"
 #include "rw_pages.h"
 #include "rw_loops.h"
+
+/* the backup over USB (rw_backup.h) and what it asks of the shell */
+#ifndef RW_HOST
+static void bk_flush(void)
+{
+    uint32_t i;
+    for (i = 0; st_dirty && i < 16u; i++) { st_t = fm1_ms - 2000u; fm1_wdt_feed(); store_idle(1); }
+}
+static int bk_transport(void) { return sq_run != 0u; }
+static void bk_hold(void) { sq_stop = 1; ctl_panic = 1; }
+#endif
+#include "rw_backup.h"
 
 /* ---- MIDI clock and transport, as they arrive (maybe inside an interrupt: single words only). The tempo is the
  * time 24 clocks take, counted in rendered frames: a first guess after one quarter, so that a master which starts
@@ -292,7 +305,7 @@ static void app_main(void)
 
     for (;;) {
         uint32_t rel, b;
-#ifdef OBV_HOST                                 /* (the host's scripts: 'set <n> <value>'; 100 + n: value n of the sound) */
+#ifdef RW_HOST                                 /* (the host's scripts: 'set <n> <value>'; 100 + n: value n of the sound) */
         if (host_set_at >= 100u && host_set_at < 100u + NSP) { sound_set(TRK, host_set_at - 100u, host_set_to); host_set_at = 99u; }
         if (host_set_at < 9u) {
             uint8_t *f[9] = {&set.m_vol, &set.m_dj, &set.m_drive, &set.m_comp, &set.dv_type, &set.dv_amt, &set.dv_tone, &set.dv_mix, &set.send[0][SEND_DRIVE]};
@@ -300,6 +313,7 @@ static void app_main(void)
             host_set_at = 99u; set_apply();
         }
 #endif
+        if (backup_poll()) { platform_poll(); continue; }   /* a backup is being written back: nothing else runs */
         platform_poll();
         keys_in();
         midi_in();

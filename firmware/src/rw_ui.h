@@ -346,8 +346,14 @@ static void rw_band(const char *l1, uint16_t c1, const char *l2, uint16_t c2)
     cv_blit(0, 188);
 }
 
+#ifdef RW_HOST                                 /* (the host build names a text that leaves the screen) */
+static void host_fits(int32_t x, int32_t w, const char *s) { if (x < 0 || x + w > 240) printf("OVERFLOW x %d w %d '%s'\n", (int)x, (int)w, s); }
+#else
+#define host_fits(x, w, s) ((void)0)
+#endif
 static void rw_footer(const char *s, uint16_t c)
 {
+    host_fits((240 - text_w(&FONT_S, s)) / 2, text_w(&FONT_S, s), s);
     cv_begin(240, 20, C_BLACK);
     cv_rect(12, 0, 216, 1, RW_RULE);
     rw_centre(3, &FONT_S, s, c);
@@ -357,6 +363,7 @@ static void rw_footer(const char *s, uint16_t c)
 /* (0.5.2) the browser's hints: one line, FONT_S at three quarters (6 pixels a character: 39 fit) */
 static void rw_footer_small(const char *s, uint16_t c)
 {
+    host_fits((240 - text_w(&FONT_S, s) * 3 / 4) / 2, text_w(&FONT_S, s) * 3 / 4, s);
     cv_begin(240, 20, C_BLACK);
     cv_rect(12, 0, 216, 1, RW_RULE);
     rw_text34((240 - text_w(&FONT_S, s) * 3 / 4) / 2, 5, &FONT_S, s, c);
@@ -387,8 +394,6 @@ static void rw_splash_scene(void)
     for (i = 0; i < 6; i++) cv_pset(STAR[i][0], STAR[i][1], RW_MUTED);
     rw_centre(183, &FONT_S, RW_TAGLINE, RW_CREAM);
     rw_centre(202, &FONT_S, "FIRMWARE " APP_VER " / GPL-3.0", RW_MUTED);
-    cv_line(12, 220, 227, 220, RW_RULE);
-    rw_text34((240 - text_w(&FONT_S, "BUILT ON OBERVAVE") * 3 / 4) / 2, 225, &FONT_S, "BUILT ON OBERVAVE", RW_MUTED);   /* (0.5.5) in the hints' size */
 }
 
 static void rw_splash(void)

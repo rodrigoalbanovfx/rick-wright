@@ -269,7 +269,7 @@ static int store_boot(void)
         }
         if (slot_load(i, &old_pat, sizeof old_pat, &os, sizeof os) || old_pat.magic != OLD_PAT_TAG) continue;
         for (t = 0; t < NTRK; t++) old_track(&old_pat, t, &lib_loops[t]);
-#ifndef OBV_HOST
+#ifndef RW_HOST
         fm1_wdt_feed();
 #endif
         lib_write(i);

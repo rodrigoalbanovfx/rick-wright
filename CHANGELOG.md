@@ -1,5 +1,22 @@
 # Changelog
 
+## Rick Wright 0.9 - 2026-12-06 (phase 3D: the last of the fork's name)
+
+- **The backup over USB is back, written anew** (`firmware/src/rw_backup.h`, `tools/rw_backup.html`): a page in
+  Chrome or Edge (Web MIDI) reads the settings, the user's programs, the session and the loop library into one
+  `.rwbackup` file and writes such a file back. Its own protocol (system exclusive `F0 7D 'R' 'W'`: ASK, GET, WIPE,
+  PUT, END; the storage named by area and sector, never by address; 256 bytes a message as a stream of sevens, each
+  with a sum; a damaged part is asked for again). ASK first writes what the instrument still had waiting, and
+  refuses while the transport runs; the first WIPE stops the instrument, which shows RESTORING and starts again at
+  END. Tests: `tests/rw_backup_test.c`, `tests/rw_backup_page_test.mjs`. Not yet tried on the unit.
+- **The splash** no longer says what it was built on; the credit is one line in `README.md` and `LICENSING.md`.
+  No text of the instrument's image names the fork's origin.
+- **The tree is Rick Wright's**: the upstream project's own material is removed - its agent notes (`CLAUDE.md`),
+  the SMK-37 guide and port file, its release packages (`docs/firmware/`), hub entry (`fmhub.json`), promotional
+  video scripts (`video/`), logo and logo script, release workflow. The platform's files, headers and credits stay
+  as they were. The host / build switches are `RW_HOST`, `RW_OPT`, `RW_DEFS`.
+- A host build names any text that would leave the screen (`host_fits`): none does on the 57 screens rendered.
+
 ## Rick Wright 0.8 - 2026-12-06 (phase 3C: its own instrument)
 
 - **The parameter table is Rick Wright's own** (`firmware/src/rw_params.h`, new, in place of OberVave's

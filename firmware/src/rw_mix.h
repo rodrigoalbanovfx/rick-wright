@@ -70,7 +70,7 @@ static void engine_audio(int32_t *out, uint32_t n)
                 bus[t][2u * i] = mix_fit(((int64_t)bus[t][2u * i] * (b >> 8)) >> 12);
                 bus[t][2u * i + 1u] = mix_fit(((int64_t)bus[t][2u * i + 1u] * (b >> 8)) >> 12);
             }
-#ifdef OBV_HOST
+#ifdef RW_HOST
         for (i = 0; i < 2u * n; i++) { int32_t a = bus[t][i] < 0 ? -bus[t][i] : bus[t][i]; if (a > host_pre_pk[t]) host_pre_pk[t] = a; }
 #endif
         for (i = 0; i < n; i++, g += dg) {
@@ -105,7 +105,7 @@ static void engine_audio(int32_t *out, uint32_t n)
     if (used || echo_on || rv_on) {
         int32_t low = rw_limit(&rw_out_lim, out, n, RW_OUT_TOP);
         if (low < ui_out_gr) ui_out_gr = low;
-#ifdef OBV_HOST
+#ifdef RW_HOST
         if (low < host_gr[0]) host_gr[0] = low;
 #endif
     } else rw_lim_rest(&rw_out_lim);

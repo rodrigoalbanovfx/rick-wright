@@ -1,17 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A fake FM-1 on a computer: the app (firmware/src/rickwright.c) runs unchanged on it. platform.c includes
- * this file instead of the hardware when OBV_HOST is set. A script presses keys over time; out come
+ * this file instead of the hardware when RW_HOST is set. A script presses keys over time; out come
  * the screen (PPM, at the times SHOT asks) and the sound (WAV, as the FM-1 sends it over USB).
  *
  *   mkdir -p build/host
- *   cc -O2 -Wall -DOBV_HOST -Ifirmware/src -Ifirmware/gen -o build/host/rickwright firmware/src/rickwright.c
+ *   cc -O2 -Wall -DRW_HOST -Ifirmware/src -Ifirmware/gen -o build/host/rickwright firmware/src/rickwright.c
  *   build/host/rickwright build/host/rickwright    (-> build/host/rickwright.wav, build/host/rickwright-<ms>.ppm)
- *   build/host/obervave OUT script.txt [FPS]    (your own script; with FPS: OUT-NNNNN.ppm, a frame every 1/FPS s:
+ *   build/host/rickwright OUT script.txt [FPS]    (your own script; with FPS: OUT-NNNNN.ppm, a frame every 1/FPS s:
  *                                             a film of your firmware, e.g. ffmpeg -r 30 -i OUT-%05d.ppm ...)
  *
  * Change SCRIPT below to try your own app. */
 #include <stdint.h>
-#ifndef OBV_WASM                                /* (OBV_WASM: the browser simulator, web/sim/sim.c, brings its own few) */
+#ifndef RW_WASM                                /* (RW_WASM: the browser simulator, web/sim/sim.c, brings its own few) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +34,7 @@
 
 static volatile uint32_t fm1_ms;
 #if BOARD_SMK37
-/* the SMK-37 (hal/smk_input.h's API, as obv_smk.h uses it): keys with velocity, pads as events, 4 faders, 2 wheels,
+/* the SMK-37 (hal/smk_input.h's API, kept for the platform): keys with velocity, pads as events, 4 faders, 2 wheels,
  * the outer keys, the pad LEDs; 8 encoders (K1 = MASTER) */
 #define FM1_NKEY 37u
 #define SMK_KEY_F3 5u
@@ -58,7 +58,7 @@ static int32_t smk_extkey_take(void) { return host_qtake(1); }
 static uint32_t padled_rgb[16];                 /* as lcd.c: g << 16 | r << 8 | b */
 static void padled_set(uint32_t pad, uint8_t r, uint8_t g, uint8_t b) { if (pad < 16u) padled_rgb[pad] = (uint32_t)g << 16 | (uint32_t)r << 8 | b; }
 static void padled_flush(void) {}
-static void host_dump(void);                    /* (obv_smk.h) */
+static void host_dump(void);                    /* (the platform's SMK-37 lines) */
 #else
 #define HOST_NENC 7
 static struct { uint32_t notes, buttons; } fm1_in;
@@ -116,7 +116,7 @@ static uint8_t host_store[HOST_BLOB_SZ];
 static int settings_load(void *p, uint32_t n)
 {
     static int v2_done, v3_done;
-    if (!v3_done && getenv("OBV_V15")) {        /* (test: a 1.5 store: version 3, program 6, 100 BPM, pattern 1) */
+    if (!v3_done && getenv("RW_V15")) {        /* (test: a 1.5 store: version 3, program 6, 100 BPM, pattern 1) */
         v3_done = 1;
         memset(host_store, 0, sizeof host_store);
         host_store[0] = 1;
@@ -124,7 +124,7 @@ static int settings_load(void *p, uint32_t n)
         host_store[11] = 1;                     /* (click: REC) */
         if (n != 8u) return -1;                 /* (the 3.0 settings: not there yet) */
     }
-    if (!v2_done && getenv("OBV_V2")) {         /* (test: a 1.4 store: program 4 the user's, "MMMMMMMMMM") */
+    if (!v2_done && getenv("RW_V2")) {         /* (test: a 1.4 store: program 4 the user's, "MMMMMMMMMM") */
         v2_done = 1;
         host_store[0] = 1;
         host_store[4] = 2; host_store[5] = 3; host_store[6] = 100;   /* version 2, program 4, 100 BPM */
@@ -147,7 +147,7 @@ static uint8_t host_blob[NBLOB][SETTINGS_MAX + 4];
 static int blob_load(uint32_t i, void *p, uint32_t n)
 {
     static int v15_done;
-    if (!v15_done && getenv("OBV_V15")) {       /* (test: 1.5's pattern 1: A 16 steps, a note every 4; B 8 steps from the back,
+    if (!v15_done && getenv("RW_V15")) {       /* (test: 1.5's pattern 1: A 16 steps, a note every 4; B 8 steps from the back,
                                                  * its own program 8, half dry) */
         uint8_t *b = host_blob[0] + 4;
         uint32_t k;
@@ -226,13 +226,13 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)
     return 1;
 }
 static int32_t host_gr[4] = {65536, 65536, 65536, 65536};   /* (0.7) [0]: the smallest gain the output's limiter used, Q16 */
-static int32_t host_pre_pk[4];                  /* (Rick Wright 0.3) each track's largest level before its output stage (obv_engine.h trk_sat) */
+static int32_t host_pre_pk[4];                  /* (Rick Wright 0.3) each track's largest level before its output stage (rw_mix.h) */
 static void midi_send(uint32_t st, uint32_t d1, uint32_t d2) { printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2); }
 
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);
 
-#ifdef OBV_WASM
+#ifdef RW_WASM
 static void platform_poll(void);                /* web/sim/sim.c: a millisecond of the page's clock, the rest is there */
 #else
 
@@ -244,7 +244,7 @@ typedef struct { uint32_t t, keys; int btn; uint8_t st, d1, d2; int8_t enc, encn
  * P hit at velocity V, V 0 = let go), "T fader F V" (0..127), "T wheel W RAW" (0 pitch, 1 mod; raw ADC 0..1023),
  * "T xkey K V" (keybed key K 0..36 at V, 0 = let go: the outer keys 0..4, 32..36), "T dump" (pads and state);
  * any build: "T shot" (the screen at T -> OUT-T.ppm) */
-static uint32_t host_set_at = 99u;              /* (0.7) a mixer setting the script asks for: obervave.c's idle takes it */
+static uint32_t host_set_at = 99u;              /* (0.7) a mixer setting the script asks for: rickwright.c's idle takes it */
 static uint8_t host_set_to;
 enum { HS_NONE, HS_VEL, HS_PAD, HS_FADER, HS_WHEEL, HS_XKEY, HS_DUMP, HS_SHOT, HS_CHECK, HS_SET };
 static const host_ev_t SCRIPT0[] = {
@@ -354,7 +354,7 @@ static void write_wav(void)
     printf("trkgr %d %d %d %d\n", host_gr[0], host_gr[1], host_gr[2], host_gr[3]);   /* (0.7) [0]: the smallest gain the output's limiter used, Q16 */
 }
 
-/* OBV_PERF=1: the instructions the renders take, per sample (Linux perf counter; the chip runs other code, but
+/* RW_PERF=1: the instructions the renders take, per sample (Linux perf counter; the chip runs other code, but
  * sloopDX's engines sit at ~1000-1500 here and fit the ISR, so this is the yardstick) */
 static long perf_fd = -1;
 static uint64_t perf_insns, perf_frames;
@@ -362,7 +362,7 @@ static void perf_open(void)
 {
 #ifdef __linux__
     struct perf_event_attr a;
-    if (!getenv("OBV_PERF")) return;
+    if (!getenv("RW_PERF")) return;
     memset(&a, 0, sizeof a);
     a.type = PERF_TYPE_HARDWARE; a.size = sizeof a; a.config = PERF_COUNT_HW_INSTRUCTIONS;
     a.exclude_kernel = 1; a.exclude_hv = 1; a.disabled = 1;

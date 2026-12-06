@@ -14,7 +14,7 @@
  *   settings            one 4 KiB flash sector with a CRC (settings_load / settings_save)
  *   crash screen        the PC of a fault, then a reboot
  *
- * The app (obervave.c) includes this file first and supplies:
+ * The app (rickwright.c) includes this file first and supplies:
  *   static void app_audio(int32_t *out, uint32_t n)   audio ISR: n stereo frames, L R L R, Q15 (+-32767), out is zero
  *   static void app_main(void)                        never returns; calls platform_poll() often (every few ms)
  */
@@ -41,7 +41,7 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
 #define KEY_LED(k) (14u + (k))
 #endif
 
-#ifdef OBV_HOST
+#ifdef RW_HOST
 #include "../../tests/host.c"                  /* on a computer: a fake FM-1 (tests/host.c) */
 #else
 #include <stdint.h>
@@ -420,7 +420,7 @@ static void app_main(void);
 /* (Rick Wright) the audio interrupt timed as a whole, TIMER4 ticks (hal/fm1_time.h): from its entry to the half's
  * acknowledge. au_xrun: it took longer than the half it was filling plays (the DMA is already reading it: an
  * underrun). au_late: it began more than 1.25 halves after the one before (held off by a masked section or a
- * higher interrupt; a flash erase does this by design). The app shows them (obervave.c draw_meter).
+ * higher interrupt; a flash erase does this by design). The app shows them (rickwright.c, the GLOBAL page).
  * (Rick Wright 0.7) au_sounding: the app says whether its last half held sound. A late start is counted only then
  * (the settings are written to flash in silence, with the interrupts off: late starts by design, never heard), and a
  * half that began late and ended after its deadline (the lateness + its own time > one half) is an underrun too. */

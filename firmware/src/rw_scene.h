@@ -53,6 +53,7 @@ static uint32_t g_mix4(int32_t a, int32_t b, int32_t c, int32_t d)
 static int32_t g_text(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
 {
     if (!g_dry) return cv_text(x, y, f, s, c);
+    host_fits(x, text_w(f, s), s);
     g_touch(y, f->h, rw_hash(g_mix4(x, y, c, f->h), s));
     return x + text_w(f, s);
 }
@@ -62,7 +63,7 @@ static void g_right(int32_t xr, int32_t y, const felucca_font_t *f, const char *
 static int32_t g_big_w(const char *s, uint32_t num) { return text_w(&FONT_L, s) * (int32_t)num / 16; }
 static void g_big(int32_t x, int32_t y, const char *s, uint16_t c, uint32_t num)
 {
-    if (g_dry) { g_touch(y, (int32_t)(2u * num + 1u), rw_hash(g_mix4(x, y, c, (int32_t)num), s)); return; }
+    if (g_dry) { host_fits(x, g_big_w(s, num), s); g_touch(y, (int32_t)(2u * num + 1u), rw_hash(g_mix4(x, y, c, (int32_t)num), s)); return; }
     rw_text_firm = 1;
     rw_text_n16(x, y, &FONT_L, s, c, num);
     rw_text_firm = 0;

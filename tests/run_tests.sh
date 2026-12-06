@@ -20,6 +20,10 @@ run() { echo "== $1"; shift; "$@" || fail=1; }
 
 run "FM-1 app on the host: the default script plays, screens and sound" sh tests/run_host.sh
 
+$CC -Ifirmware/src -o "$OUT/rw_backup_test" tests/rw_backup_test.c
+run "backup over USB: the firmware's side against a pretend flash" "$OUT/rw_backup_test"
+if command -v node >/dev/null; then run "backup over USB: the page's side against a pretend instrument" node tests/rw_backup_page_test.mjs; fi
+
 $CC -DBOARD_SMK37=1 -Ifirmware/hal -o "$OUT/smk_flash_test" tests/smk_flash_test.c
 run "SMK-37 flash map: settings, patterns, owner tag in the store; never the head, BTIF/USRTRIM, USR, key_mac" "$OUT/smk_flash_test"
 

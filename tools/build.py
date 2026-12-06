@@ -2,20 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 # Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: the fork's own package identity (FM-1_43XY)
-# and package name (rick-wright-X.Y.fwsc). The rest is OberVave's build, as described below.
-"""Build Rick Wright, a fork of OberVave (on Felucca / SLOOP's platform): the app, the update loader and an installable .fwsc package.
+# and package name (rick-wright-X.Y.fwsc). The rest is the platform's build, as described below.
+"""Build Rick Wright (on Felucca / SLOOP's platform): the app, the update loader and an installable .fwsc package.
 
-  tools/build.py [--release X.Y[-suffix]] [--board fm1|smk37] [--model pro|elite|mke]
+  tools/build.py [--release X.Y[-suffix]]
 
 Outputs in build/: rickwright.bin (app), loader/ota.bin (update loader),
-obervave.fwsc (package). See README.md for the toolchain and the SDK.
+rick-wright.fwsc (package; rick-wright-X.Y.fwsc for a release). See README.md for the toolchain and the SDK.
 
-BOARD=smk37 (or --board smk37) builds for the M-Vave SMK-37 (SMK37.md): -DBOARD_SMK37=1 for the app and the loader,
-identity SMK-37 Pro_950 (release X.Y: SMK-37 Pro_95Y, as the FM-1's FM-1_95Y), the SMK flash layout (fm1pkg_make.py,
-app slot 0x97400), the package build/obervave-smk37.fwsc (obervave-X.Y-smk37.fwsc for a release). MODEL=elite / mke
-(or --model) with smk37: the same build under the SMK-37 Elite's or the MKE-P37's model name (identity SMK-37
-Elite_95Y / MKE-P37_95Y, the loader's and the update record's name too; -DSMK_MODEL), so M-Vave's updater still takes
-that unit's factory package: obervave-smk37-elite.fwsc, -mke.fwsc. The default stays the FM-1, built exactly as before.
+The platform this build came with can also target the M-Vave SMK-37 (--board smk37, --model pro|elite|mke: its own
+flash layout and identities). Rick Wright is written for the FM-1 and is not built or tested for those boards.
 
 The JieLi toolchain is Linux x86-64 only. JIELI_TOOLCHAIN points at it; on
 macOS (or with JIELI_DOCKER=1) each tool runs in a linux/amd64 container.
@@ -47,8 +43,8 @@ LOADER_LOAD = 0x01C0A800
 LOADER_NAME = b"usb_hid_ota.bin"    # the file name the SPL looks for
 DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "debian:bookworm-slim")
 CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-function"]
-APP_CFLAGS = [os.environ.get("OBV_OPT", "-Os"), *CFLAGS[1:]]   # -Os as Dinghy: with -O2 (unity build, usb.c inside) the
-                                    # FM-1's USB-MIDI IN babbled on the device (2026-10-13); OBV_OPT=-O2 to try again
+APP_CFLAGS = [os.environ.get("RW_OPT", "-Os"), *CFLAGS[1:]]   # -Os as Dinghy: with -O2 (unity build, usb.c inside) the
+                                    # FM-1's USB-MIDI IN babbled on the device (2026-10-13); RW_OPT=-O2 to try again
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -170,11 +166,11 @@ def build_loader():
 def build_app():
     flags = [*APP_CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"']
     if BOARD == "smk37":
-        fam = os.environ.get("OBV_DATA_FAMILY", SMK_DATA_FAMILY)
+        fam = os.environ.get("RW_DATA_FAMILY", SMK_DATA_FAMILY)
         if not re.fullmatch(r"[A-Z0-9]{1,7}", fam):
-            raise SystemExit("OBV_DATA_FAMILY: 1..7 of A-Z 0-9")
-        flags.append(f'-DOBV_DATA_FAMILY="{fam}"')
-    flags += os.environ.get("OBV_DEFS", "").split()   # (a test build: OBV_DEFS=-DFELUCCA_UAC=0 ./build.sh)
+            raise SystemExit("RW_DATA_FAMILY: 1..7 of A-Z 0-9")
+        flags.append(f'-DRW_DATA_FAMILY="{fam}"')
+    flags += os.environ.get("RW_DEFS", "").split()   # (a test build: RW_DEFS=-DFELUCCA_UAC=0 ./build.sh)
     cmds = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
             ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
             ("cc", "-c", FW / "hal" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
