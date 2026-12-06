@@ -367,6 +367,20 @@ static uint64_t perf_insns, perf_frames;
 #include <intrin.h>
 static int tsc_on;
 static uint64_t tsc_best;
+/* (0.12.1) RW_PERF=2: the instructions instead, counted one by one (the trap flag; a vectored handler sets it again
+ * after each): 60 renders at the sixth second. x64 instructions, not the chip's - but the same count at every run,
+ * which the cycle counter on a busy computer is not. (windows.h is not included: its names meet the instrument's) */
+struct ss_ptrs { unsigned long *rec; unsigned char *ctx; };
+void *__stdcall AddVectoredExceptionHandler(unsigned long first, long (__stdcall *h)(struct ss_ptrs *));
+static volatile int ss_run;
+static volatile uint64_t ss_count;
+static uint64_t ss_per;
+static long __stdcall ss_step(struct ss_ptrs *e)
+{
+    if (*e->rec != 0x80000004ul) return 0;      /* (not a single step: the next handler) */
+    if (ss_run) { ss_count++; *(unsigned long *)(e->ctx + 0x44) |= 0x100ul; }   /* CONTEXT.EFlags: the trap flag again */
+    return -1;                                  /* go on */
+}
 #endif
 static void perf_open(void)
 {
@@ -383,6 +397,7 @@ static void perf_report(void)
 {
 #ifdef _MSC_VER
     if (tsc_on && tsc_best) printf("tsc    %llu cycles / sample (the fastest of 40 runs of 500 renders)\n", (unsigned long long)tsc_best);
+    if (ss_per) printf("steps  %llu instructions / sample (60 renders, counted one by one)\n", (unsigned long long)ss_per);
 #endif
     if (perf_fd >= 0 && perf_frames)
         printf("perf   %llu instructions / sample over %llu frames (sloopDX engines: ~1000-1500)\n",
@@ -455,7 +470,16 @@ static void platform_poll(void)                 /* one call = one millisecond */
             app_audio(blk, HALF_FRAMES);
             c = __rdtsc() - c;
             (void)c;
-            if (fm1_ms >= 6000u && !tsc_best) {
+            if (fm1_ms >= 6000u && tsc_on == 2 && !ss_per) {
+                static int32_t scratch[2u * HALF_FRAMES];
+                uint32_t k;
+                AddVectoredExceptionHandler(1, ss_step);
+                ss_count = 0; ss_run = 1;
+                __writeeflags(__readeflags() | 0x100u);
+                for (k = 0; k < 60u; k++) { memset(scratch, 0, sizeof scratch); app_audio(scratch, HALF_FRAMES); }
+                ss_run = 0;
+                ss_per = ss_count / (60u * HALF_FRAMES);
+            } else if (fm1_ms >= 6000u && tsc_on == 1 && !tsc_best) {
                 static int32_t scratch[2u * HALF_FRAMES];
                 uint32_t run, k;
                 for (run = 0; run < 40u; run++) {
@@ -515,7 +539,7 @@ int main(int argc, char **argv)
     perf_open();
     host_trace = getenv("RW_TRACE") != NULL;
 #ifdef _MSC_VER
-    tsc_on = getenv("RW_PERF") != NULL;
+    tsc_on = getenv("RW_PERF") ? (getenv("RW_PERF")[0] == '2' ? 2 : 1) : 0;
 #endif
     host_store_file(0);
     app_main();

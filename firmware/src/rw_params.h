@@ -277,15 +277,6 @@ static void sound_untone(sound_t *s)
 }
 /* (0.12) a STRINGS sound stored by 0.11 and before: what STRINGS now reads starts where it sounded (see above) */
 static void sound_strings12(sound_t *s) { if (sp_engine(s->v) == EG_STRINGS) sp_strings_start(s->v); }
-/* (0.12) STRINGS' DRIVE: what the soft stage adds to the level, taken off again, in quarter decibels (a point every
- * 16 steps of DRIVE, a line between), as str_tone_q: DRIVE changes the colour more than the level */
-static const int8_t STR_DRIVE_Q[7] = {0, 16, 29, 41, 50, 57, 62};   /* (a chord of three keys in the middle, K-weighted, before the track's soft stage) */   /* (a chord of three keys in the middle, K-weighted) */
-static inline int32_t str_drive_q(uint32_t c)
-{
-    uint32_t i = c / 16u, f = c % 16u;
-    if (i >= 6u) return STR_DRIVE_Q[6];
-    return ((int32_t)STR_DRIVE_Q[i] * (int32_t)(16u - f) + (int32_t)STR_DRIVE_Q[i + 1u] * (int32_t)f + 16 * 128 + 8) / 16 - 128;
-}
 static void sound_init(sound_t *s)              /* INIT: every value where the table starts it, the name blank */
 {
     uint32_t i;

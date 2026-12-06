@@ -1,5 +1,24 @@
 # Changelog
 
+## Rick Wright 0.12.1 - 2026-12-06 (STRINGS: DRIVE and DETUNE keep the level)
+
+- **DRIVE holds the level whatever goes into it.** 0.12 took off what the soft stage added to one chord at one
+  TONE (a table), so a dark TONE came out up to 8 dB louder and a chord of every key 2 dB quieter. The engine now
+  measures the level before and behind the soft stage (two meters over about 12 ms, what is above ~1.7 kHz
+  counting a little more, as the ear does) and sets its gain so that they are one. Measured (K-weighted, against
+  DRIVE 0, TONE 100 / 160 / 220, one key / three / all 27, DRIVE 2 .. 24 dB): within 0.6 dB, and up to +1.4 dB
+  for all 27 keys at TONE 160 and above at the top of VOLUME, where the track's own soft stage takes less from
+  the driven sound than from the plain one (at VOLUME 60: 0.1 dB). A sound too low to measure takes DRIVE itself
+  off, which is what the stage adds to it.
+- **DETUNE no longer costs level.** The power the two registers lose when the 4' leaves the 8' register's
+  masters (their cross term, by the registers' levels: nothing with one register alone) is given back: within
+  0.3 dB at any mix of 8 FT and 4 FT.
+- **STRINGS costs less CPU.** Divider blocks with nothing to do are skipped, a pitch's step is worked out only when
+  it moves, and DRIVE's meters and gain take less arithmetic: the heaviest case (all 27 keys with LFO on the tone,
+  DETUNE and DRIVE at maximum) takes 9% fewer instructions per sample, sample for sample the same sound.
+- No stored value changes its meaning, the tags stay RWP5 / RWW4 and the package identity FM-1_4312 (a .Z shows
+  in the text only). The 58 programs render sample for sample as in 0.12; the update loader is 0.9.1's.
+
 ## Rick Wright 0.12 - 2026-12-06 (STRINGS: sustain, brightness, drive, ensemble speed, LFO on the tone, detune)
 
 - **Six more values in the STRINGS engine**, each starting where the engine sounded before:
