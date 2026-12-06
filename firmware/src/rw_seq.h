@@ -1,0 +1,285 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Rodrigo Albano
+ * Rick Wright 0.8 - the loops: a phrase recorder, not a step sequencer (the design: ui_seq/SEQ_NOTES.md, round 2).
+ *
+ * Four tracks, one loop each, stacked: a loop is 1 .. 16 bars of 4/4 and a list of notes as they were played - where
+ * each begins (in ticks, 96 to a quarter), how long it is held, its key and its velocity. Chords, long notes and
+ * timing stay as played; nothing is cut into steps.
+ *
+ *   playing     the interrupt, per tick of the engine's clock (rw_engine.h): every track's place in its own loop, the
+ *               notes that begin there, the notes that end. A muted loop keeps its place and plays nothing. Loop
+ *               notes go straight to the voices: they never feed an arpeggiator and never touch the keys' own notes
+ *   recording   one pass of the loop's length on one track. The interrupt writes the keys' notes (as it takes them
+ *               from the ring, at the tick it is on) into the take; when the pass is over the main loop merges the
+ *               take into the loop (seq_commit: its starts moved towards the grid by the quantize amount), and the
+ *               loop before it is kept for one undo. A loop without notes takes its length from the arm
+ *   changing    a track owns three buffers: the loop that plays, a spare, the undo. The main loop writes the spare
+ *               and either shows it to the interrupt at once (an edit: seq_publish) or leaves it to be taken on the
+ *               next bar line (a loop queued from the library: seq_queue). The interrupt only ever swaps a pointer
+ *
+ * The count-in is the transport running before its bar 1 (a negative place): the click, the keys live, no loop. */
+#define LOOP_EV 512u                            /* notes a loop holds */
+#define LOOP_BARS 16u
+#define TAKE_EV 384u                            /* notes one pass can add */
+#define SEQ_SOUNDING 12u                        /* loop notes sounding at once, per track */
+typedef struct { uint16_t at, len; uint8_t note, vel; } lev_t;      /* at, len: ticks */
+typedef struct { uint8_t bars, pad; uint16_t n; lev_t ev[LOOP_EV]; } loop_t;   /* sorted by `at`; n 0: empty */
+_Static_assert(sizeof(loop_t) == 4u + 6u * LOOP_EV, "loop_t is stored as it is");
+
+static loop_t lp_mem[NTRK][3] __attribute__((section(".pool")));
+static loop_t *volatile lp_now[NTRK] = {&lp_mem[0][0], &lp_mem[1][0], &lp_mem[2][0], &lp_mem[3][0]};
+static loop_t *lp_spare[NTRK] = {&lp_mem[0][1], &lp_mem[1][1], &lp_mem[2][1], &lp_mem[3][1]};
+static loop_t *lp_undo[NTRK] = {&lp_mem[0][2], &lp_mem[1][2], &lp_mem[2][2], &lp_mem[3][2]};
+static uint8_t lp_undo_ok[NTRK];                /* 1: the undo holds the loop before the last change; 2: after an undo (redo) */
+
+/* ---- main loop -> interrupt */
+static volatile uint32_t sq_start, sq_stop;     /* requests; sq_start: 1 + the count-in in ticks */
+static volatile uint32_t sq_mute;               /* bit t: loop t plays nothing */
+static volatile uint32_t sq_queue;              /* bit t: lp_spare[t] is taken on the next bar line */
+enum { RS_OFF, RS_ARMED, RS_WRITING };
+static volatile uint32_t sq_rec, sq_rec_trk, sq_rec_len, sq_rec_end;   /* the pass: its state, track, length in ticks; end it now */
+/* ---- interrupt -> main loop */
+static volatile uint32_t sq_run;
+static volatile int32_t sq_pos;                 /* ticks since the transport's bar 1 (negative: the count-in) */
+static volatile uint32_t ui_sq_done, ui_sq_full, ui_sq_taken;   /* a pass ended (merge it); the take is full; bit t: its queued loop began */
+static volatile uint32_t ui_sq_beats;           /* counts every beat (the screen) */
+static uint32_t sq_origin[NTRK];                /* the transport's tick at which the track's loop began its bar 1 */
+static volatile uint32_t ui_sq_origin[NTRK];
+
+static lev_t take[TAKE_EV] __attribute__((section(".pool")));
+static volatile uint32_t take_n;
+static uint32_t take_first;                     /* the pass is a loop's first: nothing of it plays yet */
+static uint16_t take_open[128];                 /* a key down in this pass: its take entry + 1 */
+static uint32_t take_since[128], sq_ticks;      /* when it went down (sq_ticks: every tick of a running transport) */
+
+static struct { uint8_t note; uint16_t left; } sq_snd[NTRK][SEQ_SOUNDING];
+static uint32_t sq_next[NTRK];                  /* the next note of each loop */
+static const loop_t *sq_seen[NTRK];
+
+static int32_t seq_grid(void) { return sq_run && sq_pos >= 0 ? sq_pos : -1; }
+static uint32_t loop_ticks(const loop_t *l) { return (uint32_t)(l->bars ? l->bars : 1u) * BAR_TICKS; }
+
+static void seq_notes_off(uint32_t t)           /* the loop's notes that sound (a key that holds the same note keeps it) */
+{
+    uint32_t i;
+    for (i = 0; i < SEQ_SOUNDING; i++)
+        if (sq_snd[t][i].left) {
+            sq_snd[t][i].left = 0;
+            if (!key_is_held(t, sq_snd[t][i].note)) rw_note_off(t, sq_snd[t][i].note, 1);
+        }
+}
+static void seq_note_play(uint32_t t, const lev_t *e)
+{
+    uint32_t i, at = 0, least = 0xFFFFu;
+    for (i = 0; i < SEQ_SOUNDING; i++) {        /* the same key again, a free place, else the one that ends first */
+        if (sq_snd[t][i].left && sq_snd[t][i].note == e->note) { at = i; least = 0; break; }
+        if (sq_snd[t][i].left < least) { least = sq_snd[t][i].left; at = i; }
+    }
+    if (sq_snd[t][at].left && !key_is_held(t, sq_snd[t][at].note)) rw_note_off(t, sq_snd[t][at].note, 1);
+    sq_snd[t][at].note = e->note; sq_snd[t][at].left = e->len ? e->len : 1u;
+    rw_note_on(t, e->note, e->vel);
+}
+static void take_close(void)                    /* the pass ends: keys still down are held to here */
+{
+    uint32_t k;
+    for (k = 0; k < 128u; k++)
+        if (take_open[k]) {
+            uint32_t len = sq_ticks - take_since[k];
+            take[take_open[k] - 1u].len = (uint16_t)(len ? len > sq_rec_len ? sq_rec_len : len : 1u);
+            take_open[k] = 0;
+        }
+}
+static void seq_pass_end(void)
+{
+    take_close();
+    sq_rec = RS_OFF; sq_rec_end = 0;
+    ui_sq_done = 1;
+}
+
+/* a key or a MIDI note, as the interrupt takes it from the ring: into the take while a pass is written */
+static void seq_on_note(uint32_t t, uint32_t on, uint32_t note, uint32_t vel)
+{
+    if (sq_rec != RS_WRITING || t != sq_rec_trk) return;
+    note &= 127u;
+    if (on) {
+        lev_t *e;
+        uint32_t at;
+        if (take_open[note]) return;
+        if (take_n >= TAKE_EV || lp_now[t]->n + take_n >= LOOP_EV) { ui_sq_full = 1; return; }
+        at = ((uint32_t)sq_pos - sq_origin[t] + (clk_frac >= 32768u ? 1u : 0u)) % sq_rec_len;
+        e = &take[take_n];
+        e->at = (uint16_t)at; e->len = 0; e->note = (uint8_t)note; e->vel = (uint8_t)(vel ? vel : 1u);
+        take_open[note] = (uint16_t)(take_n + 1u); take_since[note] = sq_ticks;
+        take_n++;
+    } else if (take_open[note]) {
+        uint32_t len = sq_ticks - take_since[note];
+        take[take_open[note] - 1u].len = (uint16_t)(len ? len > sq_rec_len ? sq_rec_len : len : 1u);
+        take_open[note] = 0;
+    }
+}
+
+static void seq_on_tick(void)
+{
+    uint32_t t, i, beat;
+    if (sq_stop) {
+        sq_stop = 0;
+        if (sq_run) {
+            for (t = 0; t < NTRK; t++) seq_notes_off(t);
+            if (sq_rec == RS_WRITING) seq_pass_end();
+            sq_run = 0;
+        }
+    }
+    if (sq_start) {
+        sq_pos = 1 - (int32_t)sq_start;
+        sq_start = 0; sq_run = 1; sq_ticks = 0;
+        for (t = 0; t < NTRK; t++) { sq_origin[t] = ui_sq_origin[t] = 0; sq_next[t] = 0; sq_seen[t] = lp_now[t]; }
+    } else if (sq_run) { sq_pos++; sq_ticks++; }
+    if (!sq_run) return;
+    beat = (uint32_t)(sq_pos + (int32_t)(LOOP_BARS * BAR_TICKS)) % TPQ == 0u;
+    if (beat) {
+        ui_sq_beats++;
+        if (ctl_click || sq_pos < 0) click_strike((uint32_t)(sq_pos + (int32_t)(LOOP_BARS * BAR_TICKS)) % BAR_TICKS == 0u);
+    }
+    if (sq_pos < 0) return;
+    if (sq_rec == RS_WRITING && (sq_rec_end || sq_ticks - take_first >= sq_rec_len)) seq_pass_end();
+    if ((uint32_t)sq_pos % BAR_TICKS == 0u) {   /* a bar line: the queued loops begin, an armed pass begins */
+        uint32_t q = sq_queue;
+        for (t = 0; t < NTRK; t++)
+            if (q >> t & 1u) {
+                loop_t *was = lp_now[t];
+                seq_notes_off(t);
+                lp_now[t] = lp_spare[t]; lp_spare[t] = was;
+                sq_origin[t] = ui_sq_origin[t] = (uint32_t)sq_pos; sq_next[t] = 0; sq_seen[t] = lp_now[t];
+            }
+        if (q) { sq_queue &= ~q; ui_sq_taken |= q; }
+        if (sq_rec == RS_ARMED) {
+            t = sq_rec_trk % NTRK;
+            if (!lp_now[t]->n) sq_origin[t] = ui_sq_origin[t] = (uint32_t)sq_pos;   /* a first pass: its bar 1 is here */
+            for (i = 0; i < 128u; i++) take_open[i] = 0;
+            take_n = 0; take_first = sq_ticks; ui_sq_full = 0;
+            sq_rec = RS_WRITING;
+        }
+    }
+    { static uint32_t muted; uint32_t m = sq_mute; for (t = 0; t < NTRK; t++) if ((m & ~muted) >> t & 1u) seq_notes_off(t); muted = m; }
+    for (t = 0; t < NTRK; t++) {
+        const loop_t *l = lp_now[t];
+        uint32_t len = loop_ticks(l), at = ((uint32_t)sq_pos - sq_origin[t]) % len;
+        for (i = 0; i < SEQ_SOUNDING; i++)      /* what ends here */
+            if (sq_snd[t][i].left && !--sq_snd[t][i].left && !key_is_held(t, sq_snd[t][i].note)) rw_note_off(t, sq_snd[t][i].note, 1);
+        if (l != sq_seen[t]) {                  /* the main loop showed another buffer: find the place in it */
+            sq_seen[t] = l;
+            for (i = 0; i < l->n && l->ev[i].at < at; i++) ;
+            sq_next[t] = i;
+        }
+        if (at == 0u) sq_next[t] = 0;
+        while (sq_next[t] < l->n && l->ev[sq_next[t]].at <= at) {
+            if (l->ev[sq_next[t]].at == at && !(sq_mute >> t & 1u)) seq_note_play(t, &l->ev[sq_next[t]]);
+            sq_next[t]++;
+        }
+    }
+}
+
+/* ================= the main loop's side ================= */
+static int seq_busy(uint32_t t) { return (sq_queue >> t & 1u) || (sq_rec != RS_OFF && sq_rec_trk == t); }
+/* where track t is: its bar (0-based), the beat in it, the loop's bars; 0 when the transport is not past its bar 1 */
+static int seq_where(uint32_t t, uint32_t *bar, uint32_t *beat, uint32_t *bars)
+{
+    const loop_t *l = lp_now[t];
+    uint32_t at;
+    *bars = l->bars ? l->bars : 1u; *bar = *beat = 0;
+    if (!sq_run || sq_pos < 0) return 0;
+    at = ((uint32_t)sq_pos - ui_sq_origin[t]) % loop_ticks(l);
+    *bar = at / BAR_TICKS; *beat = at % BAR_TICKS / TPQ;
+    return 1;
+}
+static void loop_copy(loop_t *d, const loop_t *s) { memcpy(d, s, 4u + 6u * (uint32_t)(s->n > LOOP_EV ? LOOP_EV : s->n)); if (d->n > LOOP_EV) d->n = LOOP_EV; }
+static void seq_keep(uint32_t t) { loop_copy(lp_undo[t], lp_now[t]); lp_undo_ok[t] = 1; }   /* before a change */
+/* the spare holds the loop's next form: the interrupt plays it from its next tick on */
+static void seq_publish(uint32_t t)
+{
+    loop_t *was = lp_now[t];
+    lp_now[t] = lp_spare[t];                    /* (one word: the interrupt sees the old or the new) */
+    lp_spare[t] = was;
+}
+/* the spare holds another loop: at once when stopped, else on the next bar line */
+static void seq_queue(uint32_t t)
+{
+    if (sq_run) { sq_queue |= 1u << t; return; }
+    seq_publish(t);
+    ui_sq_taken |= 1u << t;
+}
+static void seq_unqueue(uint32_t t) { sq_queue &= ~(1u << t); }
+static int seq_undo(uint32_t t)                 /* the loop and its undo change places (an undo, or its redo) */
+{
+    if (!lp_undo_ok[t] || seq_busy(t)) return 0;
+    loop_copy(lp_spare[t], lp_undo[t]);
+    loop_copy(lp_undo[t], lp_now[t]);
+    seq_publish(t);
+    lp_undo_ok[t] = lp_undo_ok[t] == 1u ? 2u : 1u;
+    return 1;
+}
+static void seq_clear(uint32_t t)
+{
+    seq_keep(t);
+    lp_spare[t]->bars = lp_now[t]->bars; lp_spare[t]->pad = 0; lp_spare[t]->n = 0;
+    seq_publish(t);
+}
+static void loop_insert(loop_t *l, const lev_t *e)   /* in its place by `at` (after the ones already there) */
+{
+    uint32_t i = l->n;
+    if (l->n >= LOOP_EV) return;
+    while (i && l->ev[i - 1u].at > e->at) { l->ev[i] = l->ev[i - 1u]; i--; }
+    l->ev[i] = *e;
+    l->n++;
+}
+/* the take into the loop. grid: ticks (0 none); amount 0 .. 100: how far a start moves towards its line. A loop
+ * without notes becomes `bars` long. Returns the notes added */
+static uint32_t seq_commit(uint32_t t, uint32_t bars, uint32_t grid, uint32_t amount)
+{
+    loop_t *d = lp_spare[t];
+    uint32_t i, n = take_n, len;
+    if (!n) return 0;
+    seq_keep(t);
+    loop_copy(d, lp_now[t]);
+    if (!d->n) d->bars = (uint8_t)(bars < 1u ? 1u : bars > LOOP_BARS ? LOOP_BARS : bars);
+    len = loop_ticks(d);
+    for (i = 0; i < n; i++) {
+        lev_t e = take[i];
+        uint32_t at = e.at % len;
+        if (grid && amount) {
+            uint32_t line = (at + grid / 2u) / grid * grid;
+            int32_t move = ((int32_t)line - (int32_t)at) * (int32_t)amount / 100;
+            at = (uint32_t)((int32_t)at + move + (int32_t)len) % len;
+        }
+        e.at = (uint16_t)at;
+        if (!e.len) e.len = 1;
+        if (e.len > len) e.len = (uint16_t)len;
+        loop_insert(d, &e);
+    }
+    take_n = 0;
+    seq_publish(t);
+    return n;
+}
+/* one note of a loop changed (FIX NOTES): `i` is its place now; returns its place after (a start moves it) */
+static uint32_t seq_edit(uint32_t t, uint32_t i, const lev_t *e, int remove)
+{
+    loop_t *d = lp_spare[t];
+    uint32_t k;
+    loop_copy(d, lp_now[t]);
+    if (i >= d->n) return 0;
+    for (k = i; k + 1u < d->n; k++) d->ev[k] = d->ev[k + 1u];
+    d->n--;
+    k = i;
+    if (!remove) {
+        loop_insert(d, e);
+        for (k = 0; k < d->n; k++)
+            if (d->ev[k].at == e->at && d->ev[k].note == e->note && d->ev[k].len == e->len) break;
+    } else if (k >= d->n && k) k = d->n - 1u;
+    seq_publish(t);
+    return k;
+}
+static void seq_init(void)
+{
+    uint32_t t, k;
+    for (t = 0; t < NTRK; t++) for (k = 0; k < 3u; k++) { lp_mem[t][k].bars = 0; lp_mem[t][k].pad = 0; lp_mem[t][k].n = 0; }
+}

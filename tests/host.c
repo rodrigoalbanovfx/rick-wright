@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* A fake FM-1 on a computer: the app (firmware/src/obervave.c) runs unchanged on it. platform.c includes
+/* A fake FM-1 on a computer: the app (firmware/src/rickwright.c) runs unchanged on it. platform.c includes
  * this file instead of the hardware when OBV_HOST is set. A script presses keys over time; out come
  * the screen (PPM, at the times SHOT asks) and the sound (WAV, as the FM-1 sends it over USB).
  *
  *   mkdir -p build/host
- *   cc -O2 -Wall -DOBV_HOST -Ifirmware/src -Ifirmware/gen -o build/host/obervave firmware/src/obervave.c
- *   build/host/obervave build/host/obervave        (-> build/host/obervave.wav, build/host/obervave-<ms>.ppm)
+ *   cc -O2 -Wall -DOBV_HOST -Ifirmware/src -Ifirmware/gen -o build/host/rickwright firmware/src/rickwright.c
+ *   build/host/rickwright build/host/rickwright    (-> build/host/rickwright.wav, build/host/rickwright-<ms>.ppm)
  *   build/host/obervave OUT script.txt [FPS]    (your own script; with FPS: OUT-NNNNN.ppm, a frame every 1/FPS s:
  *                                             a film of your firmware, e.g. ffmpeg -r 30 -i OUT-%05d.ppm ...)
  *
@@ -298,7 +298,7 @@ static void read_script(const char *path)
     script_n = n;
 }
 
-static const char *host_out = "build/host/obervave";
+static const char *host_out = "build/host/rickwright";
 static int16_t *wav;
 static uint32_t wav_n;
 

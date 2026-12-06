@@ -23,22 +23,24 @@
  *               0.725 s), and under it the same at 4 kHz with DAMPING's one-pole twice per loop
  *   chorus      the delay's sweep over two seconds: the triangle at RATE, DEPTH high
  *
- * All of it is the main loop's (draw_main, obervave.c): integers, a few hundred log2 / 2^x per strip, nothing in the
+ * All of it is the main loop's (rw_pages.h): integers, a few hundred log2 / 2^x per strip, nothing in the
  * audio interrupt. The strip is sent only when a value it shows changed (rw_curves_key), at most 20 times a second:
  * 7,680 pixels = 10.2 ms of SPI each. */
-#define CU_YB 30                                /* the row of "0" inside the strip, CU_H rows of height above it */
-#define CU_H 28
+static int32_t cu_yb = 30, cu_h = 28;          /* the row of "0" inside the picture and the rows of height above it: the band's
+                                                 * (0.8: an edit page draws the same curves larger, rw_pages.h) */
+#define CU_YB cu_yb
+#define CU_H cu_h
 
 static int32_t cu_x, cu_y, cu_n;
 static void cu_start(void) { cu_n = 0; }
 static void cu_to(int32_t x, int32_t y, uint16_t c)
 {
-    y = clampi(y, 0, 31);
+    y = clampi(y, 0, CU_YB + 1);
     if (cu_n) cv_line(cu_x, cu_y, x, y, c);
     else cv_pset(x, y, c);
     cu_x = x; cu_y = y; cu_n = 1;
 }
-static void cu_floor(int32_t x, int32_t w) { cv_rect(x, 31, w, 1, RW_RULE); }
+static void cu_floor(int32_t x, int32_t w) { cv_rect(x, CU_YB + 1, w, 1, RW_RULE); }
 static void cu_dots_h(int32_t x, int32_t w, int32_t y, uint16_t c)
 {
     int32_t i;
@@ -393,8 +395,8 @@ static void cu_mixes(const uint8_t *fx)
     for (i = 0; i < 3; i++) {
         int32_t x = 192 + i * 13, h = (v[i] > 100u ? 100 : v[i]) * 13 / 100;
         cv_text(x, 0, &FONT_S, L[i], C[i]);
-        cv_rect(x, 31, 8, 1, RW_RULE);
-        if (v[i]) cv_rect(x, 30 - h, 8, h + 1, C[i]);
+        cv_rect(x, CU_YB + 1, 8, 1, RW_RULE);
+        if (v[i]) cv_rect(x, CU_YB - h, 8, h + 1, C[i]);
     }
 }
 
@@ -440,7 +442,7 @@ static void cu_drums(const uint8_t *pv, uint32_t drum, uint16_t c)
     /* T N M at the stroke */
     for (j = 0; j < 3; j++) {
         int32_t top = ((int32_t)lv[j] * (j ? ng : tg) >> 7) * CU_H / 127;
-        cv_rect(164 + j * 8, 31, 6, 1, RW_RULE);
+        cv_rect(164 + j * 8, CU_YB + 1, 6, 1, RW_RULE);
         if (top) cv_rect(164 + j * 8, CU_YB - top, 6, top + 1, col[j]);
     }
     /* its name; a tuned key: the semitones it is from the drum itself */
@@ -476,12 +478,11 @@ static uint32_t rw_curves_key(uint32_t page, const rw_curves_t *q)
     if (q->eng == EG_DRUMS) h = (h ^ q->drum) * 16777619u;
     return h | 1u;
 }
-static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)
+static void rw_curves_draw(uint32_t page, const rw_curves_t *q, uint16_t accent)   /* into the canvas that is open */
 {
     const uint8_t *pv = q->pv, *fx = q->fx;
     uint32_t eng = q->eng, win;
     int32_t i;
-    cv_begin(240, 32, C_BLACK);
     switch (page) {
     case PG_PERFORM:
         if (eng == EG_DRUMS) cu_drums(pv, q->drum, accent);
@@ -536,5 +537,10 @@ static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)
         break;
     default: break;
     }
+}
+static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)   /* the band under the cards */
+{
+    cv_begin(240, 32, C_BLACK);
+    rw_curves_draw(page, q, accent);
     cv_blit(0, 188);
 }

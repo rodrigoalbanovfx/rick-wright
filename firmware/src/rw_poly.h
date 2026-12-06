@@ -435,9 +435,6 @@ static void pv_control(pvoice_t *v, uint32_t n)
     /* pitch, Q8 semitones */
     pitch = (v->pitch16 >> 8) + g->bend8 + ctl_tune8 + v->off8 + ((PV_OFF_TUNE[n] * age) >> 7) + ((v->wander * age) >> 10);
     pitch += (lfo * g->wheel_q * 4) >> 15;      /* the wheel: vibrato on both */
-#if BOARD_SMK37
-    pitch += (lfo * ctl_vib) >> 15;
-#endif
     vib = (lfo * g->lfo_pd) >> 15;
     p1 = pitch + (pv[SP_LFO_PITCH_ON] != ON_B ? vib : 0);
     p2 = pitch + (pv[SP_LFO_PITCH_ON] != ON_A ? vib : 0) + g->o2_off8 + (int32_t)(((int64_t)env * g->o2_env) >> 15);

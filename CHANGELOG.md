@@ -25,6 +25,42 @@
   (RWS1 -> RWS2). A converted program plays as it did, to the nearest step of the new laws.
 - MIDI CC: the same numbers reach the same kinds of value (cutoff 74, resonance 71 ...), scaled over the new
   ranges.
+- **The instrument's shell is Rick Wright's own; no OberVave file of the synth, the sequencer or the UI is left.**
+  `obervave.c` and every `obv_*.h` are deleted. The main file is `firmware/src/rickwright.c` (the panel, MIDI, the
+  lights); new: `rw_engine.h` (notes, one clock of 96 ticks a quarter for the arpeggiators, the loops and the click;
+  a MIDI clock is followed in tempo and phase), `rw_mix.h` (the 4-track mixer and the interrupt's call: the same
+  signal path as 0.7), `rw_seq.h` (the loops), `rw_scale.h` (scale, chords, tunings), `rw_store.h` (the storage),
+  `rw_scene.h` (a page drawn as a scene: only the rows that look different are sent), `rw_pages.h`, `rw_loops.h`.
+  What stays of the fork is the platform (the hardware layer, loader, USB, MIDI, display driver, updater, build
+  tools, host simulator), credited in `LICENSING.md`.
+- **The sequencer is a phrase recorder** (the design approved in `ui_seq`, round 2), in place of the step
+  sequencer: four tracks, one loop each, 1 - 16 bars, the notes as they were played (start, length, key, velocity;
+  96 ticks a quarter). **PHRASE** shows the live track's loop as an orbit, **PLAY OVER** the four tracks as bands
+  (SEQ changes between them). PLAY starts and stops; REC arms a pass on the live track (PLAY OVER asks first), the
+  count-in runs (0 - 2 bars), the pass is one loop long and is merged when it ends (REC ends it early); the pass
+  before is kept for UNDO. SELECT: the live track. KNOB 1-4: mute the four loops. SEL: the loop picker (ALGORITHM
+  the track, SELECT one of 8 library entries; it starts on the next bar line, and the loop it replaces goes to
+  UNDO). EDIT: LOOP SET (length, count-in), again FEEL (grid 1/32 - 1/4, quantize 0 - 100 %: how far a note's start
+  moves towards the grid when the pass is merged); EDIT held: LOOP TOOLS (UNDO PASS, CLEAR LOOP, FIX NOTES - pitch,
+  start, duration, velocity, delete -, LOOP LIBRARY). GLO: TEMPO. SAVE: the library. Red is only ever a pass being
+  written. An unsaved loop survives a power-off (it is written when the instrument is stopped and quiet).
+- **Storage**: the settings (version 0x81), the programs (RWP2), the session's four sounds as edited (blob 4) and
+  loops (blobs 0-3), the loop library (8 entries x 4 tracks, the old pattern slots). **0.2 - 0.7's data is
+  converted at the first start**: settings and mixer (levels to half-dB steps around 80 = 0 dB, pans and sends to
+  percent), programs, and the eight patterns: each track's steps become a loop of notes (swing, nudges, ties and
+  transpose worked in; a ratchet is one note, chance plays always, switched-off steps are left out, recorded knob
+  movements are dropped), the pattern that was loaded becomes the session with its sounds and mix.
+- **The edit pages follow the "Contour" design** (`ui_edit`): a small title, the page's curve large in the middle
+  (the same curves from the sound's actual values, `rw_curves.h`), four readings with their units, the one being
+  turned marked. The play page, the browser and the save dialog keep the look of 0.5 - 0.7 (prism, comet, cards,
+  curves in the band). ALGORITHM steps through the edit pages; OUTPUT shows the output limiter's gain reduction and
+  has VOLUME and TRIM; LFO + has the two targets, MOD DEPTH and BEND; GLOBAL shows the render meter.
+- **Mixer**: levels in half dB (80 = 0 dB), pan -50 .. 50, four sends in percent, MASTER; SELECT picks the row.
+- **Left out** (they were OberVave's features, or need its tools): held-button layers (FX MIX, dice, tap tempo,
+  mixer mute / solo, erase), step entry, ratchet / chance / swing / knob automation, pattern chaining, VIBE LINK,
+  the screen mirror, the USB backup page (its protocol and web page are OberVave's), the SMK-37 build, the RAST
+  tuning, the arpeggiator written into a recording, the browser simulator. MIDI: with a channel set, that channel
+  plays the live track and the next three play B, C, D.
 
 ## Rick Wright 0.7 - 2026-12-06 (phase 3B: its own effects and master)
 

@@ -11,7 +11,7 @@
  *             hints)
  *   220..239  the footer: a rule and one centred line (a hint, the state, a message for 1.5 s)
  * The browser, the save dialog and the splash draw the design's own scenes in strips of at most 120 rows through
- * cv_oy, so a scene is written once in screen coordinates. obervave.c decides what is drawn and when; every strip is
+ * cv_oy, so a scene is written once in screen coordinates. rw_pages.h decides what is drawn and when; every strip is
  * sent only when its content changed (a key per strip). All of it runs in the main loop: the audio interrupt never
  * waits for the screen. */
 #define RW_CREAM RGB(242, 236, 228)
@@ -74,7 +74,7 @@ static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
  *               and behind the tail the row is black. A round is 33 steps of 6 pixels (2 s at 60 ms a step)
  *   silence     nothing leaves the prism: no rays at all
  *   sound       when the comet arrives the six rays come out, their length and spread by the output's level (1..6),
- *               their ends flickering; they stay while there is sound. obervave.c draw_main sets the comet just
+ *               their ends flickering; they stay while there is sound. rw_pages.h sets the comet just
  *               before the prism at the first sound, so the rays are there within a fifth of a second
  *   after it    the rays shrink with the level and fade in four steps; the comet goes on alone
  * (0.5.7: the story below - rw_line_q - and the heart monitor's trace.)
@@ -83,7 +83,7 @@ static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
  *   the comet   153 x 3 at (0, 15), the title's rows and the prism's edge in it: 459 pixels, 0.6 ms; every 60 ms
  *   the rays    102 x 31 at (138, 0): 3,162 pixels, 4.2 ms; at a change of what they show (ten a second at most) and,
  *               while there is sound, every 200 ms for the flicker. Never sent in silence
- * Nothing here is in the audio path: obervave.c draw_main calls it from the main loop. */
+ * Nothing here is in the audio path: rw_pages.h calls it from the main loop. */
 #define RW_BEAM_Y 16
 #define RW_BEAM_W 153                           /* the comet's strip: 0 .. 152, rows 15 .. 17 */
 #define RW_FAN_X 138                            /* the prism's and the rays' strip: 138 .. 239, rows 0 .. 30 */
@@ -93,9 +93,9 @@ static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
 #define RW_HP_MID 152u
 #define RW_ECG_X 167                            /* (0.5.7) the heart monitor's trace: 167 .. 238, rows 8 .. 20 */
 #define RW_ECG_W 72
-static int32_t rw_ray_lvl;                      /* the rays now: 0 none, 1 .. 6 (obervave.c draw_main: the pulse has arrived) */
+static int32_t rw_ray_lvl;                      /* the rays now: 0 none, 1 .. 6 (rw_pages.h: the pulse has arrived) */
 static uint32_t rw_ray_dim = 256;               /* and their brightness, Q8 (the fade after the sound) */
-/* (0.5.7) one story for both prisms, told by obervave.c draw_main:
+/* (0.5.7) one story for both prisms, told by rw_pages.h:
  *   silence   one pulse: the comet from the left, through the prism, out as a heart monitor's trace (0.5.8, below)
  *   a key     a pulse is born at the left edge and runs to the prism in a fifth of a second; behind it the line
  *             stays. When it hits, the rainbow grows out of the prism
@@ -425,7 +425,7 @@ typedef struct {
  *   the fan    124 x 45 at (104, 127): 5,580 pixels, 7.4 ms; at a change of what it shows or, while there is sound,
  *              for the wave - never more often than every 100 ms, never in a pass that sent anything else, never
  *              in silence
- * All of it from the main loop (obervave.c draw_main). */
+ * All of it from the main loop (rw_pages.h). */
 #define RW_BO_Y 149                             /* the comet's row */
 #define RW_BO_FX 104                            /* the fan's strip */
 #define RW_BO_FY 127
