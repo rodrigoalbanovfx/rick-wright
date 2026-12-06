@@ -27,7 +27,7 @@ updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 - **Loops, not steps** (`rw_seq.h`): each track holds one loop of 1 - 16 bars, recorded as played and stacked pass
   over pass, with undo, a quantize amount applied when a pass is merged, a note fixer and a library of eight entries
   per track. A MIDI clock is followed.
-- **Scale, chords and tunings** (`rw_scale.h`), an arpeggiator per track, MIDI in and out over USB, MIDI in on the TRS jack (type A), and USB audio to the computer.
+- **Scale, chords and tunings** (`rw_scale.h`), an arpeggiator per track, MIDI in and out over USB, MIDI in on the TRS jack, and USB audio to the computer.
 - **The screen** (`rw_ui.h`, `rw_curves.h`, `rw_scene.h`): black, cream values, one colour per engine; the play page
   with a prism whose rays follow the output; edit pages with the sound's actual curves - envelope, filter response,
   LFO, glide, waves, echo repeats, reverb tail - drawn large; a preset browser that previews under the keys.
