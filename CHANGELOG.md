@@ -1,5 +1,20 @@
 # Changelog
 
+## Rick Wright 0.5.4 – 2026-12-05
+
+The two prisms (the play page's header, the browser's centre); the audio is 0.5.3's bit for bit.
+
+- **No beam line.** The light is a comet: a bright head with a short tail that fades to nothing, travelling to the
+  prism. Ahead of it and behind it the row is black.
+- **Nothing sounding: no rainbow at all.** The comet reaches the prism and dies in its middle, round after round.
+- **Something sounding:** when the comet arrives the rainbow comes out, its size and spread by the level as before
+  (the comet is set just before the prism at the first sound, so this is within a fifth of a second). When the
+  sound stops the rainbow shrinks and fades, and the comet goes on alone.
+- The strips: the header's comet 459 pixels (0.6 ms of SPI) and the browser's 339 (0.5 ms), every 60 ms; the rays
+  (4.2 ms) and the browser's fan (8.3 ms) only while there is sound or its fade. In silence nothing but the comet
+  is sent.
+- Identity still `FM-1_4305`; the version reads `0.5.4`. Package `rick-wright-0.5.4.fwsc`.
+
 ## Rick Wright 0.5.3 – 2026-12-05
 
 The browser's prism in silence; the audio is 0.5.2's bit for bit.

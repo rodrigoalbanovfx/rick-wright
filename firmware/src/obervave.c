@@ -1266,13 +1266,28 @@ static void draw_main(void)
         while (keep < 6u && pk > PR_AT[keep] * 5u / 8u) keep++;   /* (4 dB of hysteresis: a level on a threshold does not flicker) */
         pr_lvl = l > pr_lvl ? l : keep < pr_lvl ? pr_lvl - 1u : pr_lvl;
     }
-    h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
-    i = pr_lvl ? pr_lvl + 16u : rw_burst(pr_ph);   /* (0.5.2) what the rays show: the level, or in silence the burst's step */
-    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER && !br_bank_t ? -2 : -1, pr_ph); k_rule = 1; k_prism = pr_on ? i + 1u : 0u; t_fan = fm1_ms; }
-    else if (pr_on && (k_prism != i + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a new level, or their flicker; (0.5.2) the burst */
-        k_prism = i + 1u; t_fan = fm1_ms; rw_prism_fan((int32_t)pr_lvl, pr_ph);
+    {   /* (0.5.4) the rays of the two prisms (the play page's header, the browser's centre). None in silence. At the
+         * first sound the comet is set three steps before the prism; when it arrives the rays are on, at the output's
+         * level, for as long as there is sound; then they fade in four steps and the comet goes on alone */
+        static uint32_t ray_on, ray_wait, ray_t;
+        uint32_t round = page == PG_BROWSER ? RW_BO_ROUND : RW_HP_ROUND, mid = page == PG_BROWSER ? RW_BO_MID : RW_HP_MID;
+        if (pr_lvl) {
+            if (!ray_on && !ray_wait) { ray_wait = 1; pr_ph = (mid - 18u) / 6u; }
+            if (!ray_on && pr_ph * 6u % round >= mid) { ray_on = 1; ray_wait = 0; }
+            if (ray_on) { rw_ray_lvl = (int32_t)pr_lvl; rw_ray_dim = 256; }
+        } else {
+            ray_wait = 0;
+            if (ray_on && fm1_ms - ray_t >= 100u) { ray_t = fm1_ms; rw_ray_dim = rw_ray_dim > 64u ? rw_ray_dim - 64u : 0u; if (!rw_ray_dim) ray_on = 0; }
+        }
+        if (!ray_on) rw_ray_lvl = 0;
     }
-    else if (pr_on && fm1_ms - t_beam >= 50u) {   /* (0.5) the beam's bright stretch a step on (never in the pass that sent the fan) */
+    h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
+    i = (uint32_t)rw_ray_lvl * 8u + (rw_ray_lvl ? rw_ray_dim / 64u : 0u);   /* (0.5.4) what the rays show */
+    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER && !br_bank_t ? -2 : -1, pr_ph); k_rule = 1; k_prism = pr_on ? i + 1u : 0u; t_fan = fm1_ms; }
+    else if (pr_on && (k_prism != i + 1u || (rw_ray_lvl && pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a change, or their flicker */
+        k_prism = i + 1u; t_fan = fm1_ms; rw_prism_fan(title, tc, (int32_t)pr_lvl, pr_ph);
+    }
+    else if (pr_on && fm1_ms - t_beam >= 50u) {   /* (0.5.4) the comet a step on (never in the pass that sent the rays) */
         t_beam = fm1_ms; pr_ph++; rw_prism_beam(title, tc, (int32_t)pr_lvl, pr_ph);
     }
 
@@ -1409,13 +1424,12 @@ static void draw_main(void)
         b.pos = at; b.count = c;
         h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next)) | 1u;
         b.plvl = (int32_t)pr_lvl; b.pph = pr_ph;
-        i = pr_lvl ? pr_lvl + 16u : rw_bo_burst(pr_ph);   /* (0.5.3) what the fan shows: the level, or in silence the burst's step */
+        i = (uint32_t)rw_ray_lvl * 8u + (rw_ray_lvl ? rw_ray_dim / 64u : 0u);   /* (0.5.4) what the fan shows */
         if (h != k_body) { k_body = h; rw_browser(&b); k_prism = i + 1u; t_fan = fm1_ms; }
-        else if (!sent && !pr_lvl && k_prism <= 16u && k_prism != i + 1u) { k_prism = i + 1u; rw_bo_burst_strip(pr_ph); }   /* (0.5.3) the burst: its small strip */
-        else if (!sent && fm1_ms - t_fan >= 150u && (k_prism != i + 1u || (pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5.2) the fan: a new level, its wave */
+        else if (!sent && fm1_ms - t_fan >= 100u && (k_prism != i + 1u || (rw_ray_lvl && pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5.2) the fan: a change, its wave */
             k_prism = i + 1u; t_fan = fm1_ms; rw_bo_fan_strip((int32_t)pr_lvl, pr_ph);
         }
-        else if (!sent && fm1_ms - t_beam >= 50u) { t_beam = fm1_ms; pr_ph++; rw_bo_beam_strip((int32_t)pr_lvl, pr_ph); }   /* the beam's stretch */
+        else if (!sent && fm1_ms - t_beam >= 50u) { t_beam = fm1_ms; pr_ph++; rw_bo_beam_strip((int32_t)pr_lvl, pr_ph); }   /* the comet */
     } else {
         rw_save_t s;
         patch_t q;

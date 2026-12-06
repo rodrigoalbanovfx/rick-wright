@@ -4,7 +4,7 @@
 forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by zvenson (whose README follows, unchanged, below
 the line: the platform, the four tracks, the mixer, the sequencer and the effects are still OberVave's).
 
-Status: **0.5.3, a build for one unit.** On OberVave 3.6.1's platform it has:
+Status: **0.5.4, a build for one unit.** On OberVave 3.6.1's platform it has:
 
 - **its own screen** (`firmware/src/rw_ui.h`): black, cream values in the large font, one colour per engine, a
   six-colour rule under the header that answers the knob being turned. A splash, play pages of four cards per engine
@@ -31,8 +31,8 @@ arpeggiator on / off (held: its page); **FX** ECHO, REVERB, CHORUS; **GLO** GLOB
 **SEQ** the sequencer (there, SAVE = MEMORY, ALGORITHM the track). A button held is a layer, as OberVave's.
 FM-1 only: the SMK-37 Pro build is switched off in this version.
 
-Build: `tools/build.py --release 0.5.3 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
-`build/rick-wright-0.5.3.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
+Build: `tools/build.py --release 0.5.4 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
+`build/rick-wright-0.5.4.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
 
 ---
 
