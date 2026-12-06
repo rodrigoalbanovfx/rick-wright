@@ -6,7 +6,7 @@ Originally forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by 
 **An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute,
 GPL-3.0-only.
 
-Status: **0.10, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
+Status: **0.11, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
 Wright's own code; it runs on the platform it was forked with (hardware layer, loader, USB, MIDI, display driver,
 updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
@@ -53,6 +53,13 @@ On the loops' pages: KNOB 1 - 4 mute the four loops, SEL opens the loop picker (
 bar line), EDIT is LOOP SET (length, count-in), again FEEL (grid, quantize amount), held LOOP TOOLS (UNDO PASS,
 CLEAR LOOP, FIX NOTES, LOOP LIBRARY), GLO the tempo, SAVE the library.
 
+LOOP SET's first length is FREE: the first loop of a session then begins on the first note and ends at REC, with
+no click and no count, and the tempo becomes the loop's (1, 2, 4, 8 or 16 bars, whichever puts it between 77.5 and
+155 BPM). Later FREE loops begin on a bar line and end, at REC, on the nearest one.
+
+The buttons glow dim so their names read in the dark, the one in use bright. The black keys printed OP1, MONO and
+POLY glow for the track's HOLD and for how the sound is played; held HOME shows only these.
+
 ## Storage and updates
 
 Its own package identity (`FM-1_43XY`; this build `FM-1_4309`) and its own storage formats. Programs, patterns and
@@ -68,7 +75,7 @@ RESTORING and starts again by itself. Stop the transport first. The protocol is 
 
 ```
 tests/run_host.sh                                   # the instrument on a computer: sound as WAV, screens as PNG
-tools/build.py --release 0.10 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.10.fwsc
+tools/build.py --release 0.11 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.11.fwsc
 ```
 
 The toolchain is JieLi's pi32v2 clang (`tools/get_toolchain.sh`); the package needs three files of the AC79 SDK

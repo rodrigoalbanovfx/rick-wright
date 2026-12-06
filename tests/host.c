@@ -80,6 +80,7 @@ static uint64_t host_leds;                      /* bit id: LED id lit (0..13 but
 static void fm1_irq_off(void) {}                 /* (the host's audio runs between the main loop's passes) */
 static void fm1_irq_on(void) {}
 static void fm1_led_key(uint32_t id, int on) { if (on) host_leds |= (uint64_t)1 << id; else host_leds &= ~((uint64_t)1 << id); }
+static int host_trace;                          /* (0.11) RW_TRACE=1: "trace key|loop FRAME TRACK NOTE" for every note that begins */
 static uint64_t host_glow;                      /* the dim layer (not in the film log) */
 static void fm1_led_key_glow(uint32_t id, int on) { if (on) host_glow |= (uint64_t)1 << id; else host_glow &= ~((uint64_t)1 << id); }
 
@@ -322,6 +323,7 @@ static void write_ppm(uint32_t t)
     snprintf(name, sizeof name, "%s-%u.ppm", host_out, t);
     write_ppm_as(name);
     printf("%6u ms  screen -> %s  (since the last shot: %u px in %u transfers)\n", t, name, host_px, host_blits);
+    printf("%6u ms  leds keys %07X glow %07X buttons %04X\n", t, (uint32_t)(host_leds >> 14), (uint32_t)(host_glow >> 14), (uint32_t)(host_leds & 0x3FFFu));   /* (0.11) */
     host_px = host_blits = 0;
 }
 
@@ -482,6 +484,7 @@ int main(int argc, char **argv)
     if (argc > 2) read_script(argv[2]);
     if (argc > 3) frame_fps = (uint32_t)atoi(argv[3]);
     perf_open();
+    host_trace = getenv("RW_TRACE") != NULL;
     host_store_file(0);
     app_main();
     return 0;

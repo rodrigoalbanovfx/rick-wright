@@ -47,6 +47,8 @@ static volatile uint32_t ctl_cc7 = 127;         /* MIDI volume */
 static volatile uint32_t ctl_tempo = 120;       /* BPM, 40 .. 240 */
 static volatile uint32_t ctl_ext_quarter;       /* a MIDI clock is followed: its quarter in frames (0: our own tempo) */
 static volatile uint32_t ctl_ext_clocks;        /* MIDI clocks counted since its START (24 to a quarter) */
+static volatile uint32_t ctl_free_q8;           /* (0.11) the tempo a FREE loop gave: its quarter in frames, Q8 (0: ctl_tempo) */
+static volatile uint32_t sq_free_q8;            /* the same from the interrupt, from the take's end until the main loop has it */
 static volatile uint32_t ctl_panic;
 static volatile uint32_t ctl_click;             /* the click sounds on every beat of a running transport */
 static volatile uint32_t ctl_fx_trk;            /* the track whose program shapes the effects (the panel's) */
@@ -82,14 +84,15 @@ static int key_is_held(uint32_t t, uint32_t note)
 }
 
 /* ---- the clock */
+#include "rw_free.h"
 static volatile uint32_t eng_frames;           /* frames rendered since power-on (the MIDI clock is timed in them) */
 static uint32_t clk_tick, clk_frac;             /* ticks since power-on and the part of the next one, Q16 */
 static int32_t clk_lean;                        /* what the MIDI clock's phase still asks for, Q16 ticks */
 static uint32_t clk_ext_seen;
 static uint32_t tempo_quarter(void)             /* a quarter note in frames */
 {
-    uint32_t bpm = ctl_tempo < 40u ? 40u : ctl_tempo > 240u ? 240u : ctl_tempo;
-    return ctl_ext_quarter ? ctl_ext_quarter : 60u * FS / bpm;
+    uint32_t bpm = ctl_tempo < 40u ? 40u : ctl_tempo > 240u ? 240u : ctl_tempo, f8 = sq_free_q8 ? sq_free_q8 : ctl_free_q8;
+    return ctl_ext_quarter ? ctl_ext_quarter : f8 ? (f8 + 128u) >> 8 : 60u * FS / bpm;
 }
 static int32_t click_level;
 static uint32_t click_phase, click_step;
@@ -102,6 +105,7 @@ static void click_strike(uint32_t one)          /* the bar's first beat higher a
 
 /* the loops (rw_seq.h): one tick of the clock; a note from the keys or MIDI as the interrupt takes it */
 static void seq_on_tick(void);
+static void seq_on_block(void);
 static void seq_on_note(uint32_t t, uint32_t on, uint32_t note, uint32_t vel);
 static int32_t seq_grid(void);                  /* the transport runs: ticks since its bar 1 (else -1) */
 
@@ -234,6 +238,9 @@ static void engine_notes(void)
         note_msg_t m = note_ring[note_r % NOTE_RING];
         note_r++;
         seq_on_note(m.trk, m.on, m.key, m.vel);
+#ifdef RW_HOST
+        if (host_trace && m.on) printf("trace key %u %u %u\n", eng_frames, (uint32_t)m.trk, (uint32_t)m.key);
+#endif
         if (m.on) key_down(m.trk, m.key, m.vel); else key_up(m.trk, m.key);
     }
     if (seq_grid() < 0)                         /* stopped: a new chord's first step now, with every key that came with it */
@@ -259,13 +266,24 @@ static void engine_clock(void)
             int32_t give = clk_lean > (int32_t)(step / 2u) ? (int32_t)(step / 2u) : clk_lean < -(int32_t)(step / 2u) ? -(int32_t)(step / 2u) : clk_lean;
             clk_lean -= give; step = (uint32_t)((int32_t)step + give);
         }
-    } else clk_lean = 0;
+    } else {
+        uint32_t f8 = sq_free_q8 ? sq_free_q8 : ctl_free_q8;
+        clk_lean = 0;
+        if (f8) {                               /* (0.11) a FREE loop's tempo: counted with its remainder, so the loop
+                                                 * stays as long as it was played however often it goes round */
+            static uint32_t of, whole, rest, acc;
+            if (f8 != of) { of = f8; whole = (uint32_t)free_div((uint64_t)(CTL * TPQ) << 24, f8, &rest); acc = 0; }
+            step = whole; acc += rest;
+            if (acc >= f8) { acc -= f8; step++; }
+        }
+    }
     clk_frac += step;
     while (clk_frac >= 65536u) {
         clk_frac -= 65536u; clk_tick++;
         seq_on_tick();
         for (t = 0; t < NTRK; t++) arp_on_tick(t);
     }
+    seq_on_block();
 }
 
 #include "rw_fx.h"

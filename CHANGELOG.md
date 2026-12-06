@@ -1,5 +1,39 @@
 # Changelog
 
+## Rick Wright 0.11 - 2026-12-06 (FREE loops: the player sets the tempo; the lights)
+
+- **LOOP SET's LENGTH begins with FREE.** With no loop in the session, the transport standing and no MIDI clock
+  followed, REC arms and nothing runs or clicks: the loop begins on the first note played and ends when REC is
+  pressed again (PLAY ends it too). Its length is read as 1, 2, 4, 8 or 16 bars of 4/4 - the count that puts the
+  tempo between 77.5 and 155 BPM, the octave around 100 - 120 (`rw_free.h`) - and the session's tempo becomes
+  exactly the loop's: the loop plays again from the very block REC was taken in, as long as it was played to the
+  frame, however often it goes round (the clock counts that tempo with its remainder). No note is moved: each
+  keeps its place to the loop's tick (1/96 of a quarter, 3 - 8 ms). The screen shows FREE, the seconds while it is
+  played, then `124.7 BPM / 2 BARS`; TEMPO shows the tenth and FROM THE LOOP until its knob is turned (whole BPM
+  again). The other loops, the arpeggiators, the echo and the click follow that tempo; it is stored with the
+  settings and comes back after the power was off.
+- REC up to 60 ms after a note: the note was the end of the loop (the next pass's first note), the loop ends on
+  it and the note, heard as played, is not written. A take under 1 s (over 240 BPM as one bar) or over 30 s is not
+  kept (`UNDER 1 S: NOT KEPT`, `OVER 30 S: NOT KEPT`); between 1 and 1.55 s it is one bar, 155 - 240 BPM.
+- **FREE once a tempo exists** (a loop in the session, the transport running, or a MIDI clock): the pass begins on
+  a bar line as any pass (with the count-in when PLAY starts it) and runs until REC; it is then the nearest whole
+  number of bars, 1 to 16 - pressed early it goes on to the bar line, pressed late what was played past the line
+  is not kept. PLAY before the first note of a first FREE loop does the same at the tempo there is.
+- **CLICK OFF silences the count-in** too (it still counts on the screen); to 0.10 the count-in always clicked.
+  REC and ON are as before.
+- **The command keys show their state.** OP1 (F#3) glows while the track's HOLD is on; MONO (C#5) or POLY (D#5)
+  glows for how the sound is played: the POLY engine's play mode (neither for PAIR and STACK), LEAD always MONO,
+  STRINGS and DRUMS always POLY. They glow dim (the driver's glow layer, about 1/24 of a lit LED) under the notes,
+  which stay bright; while HOME is held the keys show only these, bright.
+- **The fourteen buttons always glow dim**, so their names read in the dark; the one in use is bright as before
+  (HOME on the play page, EDIT, ENV, LFO, FX, GLO on their pages, SEQ on the loops, SAVE, OCT when shifted, PLAY
+  on the beat, REC armed or writing). ARP is now bright on its page as well as while the arpeggiator is on. SEL
+  has no state of its own: it only glows.
+- The settings carry the FREE tempo in four bytes that were spare; an older firmware ignores them and reads a
+  FREE length as 4 bars. `tests/rw_free_test.c` tries every length; the host lists every note with its frame
+  (`RW_TRACE=1`) and the LEDs with every screen shot.
+- No sound changes: all 58 programs render as in 0.10. The update loader is 0.9.1's byte for byte.
+
 ## Rick Wright 0.10 - 2026-12-06 (the play page's knobs, HOME and a key)
 
 - **The play page has four sets of knobs a track.** ALGORITHM turns through them (it stops at the first and the

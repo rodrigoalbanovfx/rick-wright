@@ -27,11 +27,16 @@ typedef struct {
     uint8_t dv_type, dv_amt, dv_tone, dv_mix;   /* the drive send (rw_fx.h: 0 .. 127) */
     uint8_t m_vol, m_dj, m_drive, m_comp;       /* the master (rw_fx.h) */
     uint8_t key, scale, chord, tuning;          /* rw_scale.h */
-    uint8_t new_bars, count_in, grid, quant;    /* a new loop's length; the count-in in bars (0, 1); FEEL: GRID_*, 0 .. 100 */
+    uint8_t new_bars, count_in, grid, quant;    /* a new loop's length (0.11: 0 is FREE); the count-in in bars (0, 1); FEEL: GRID_*, 0 .. 100 */
     uint8_t loop_no[NTRK];                      /* the library entry each track's loop is (0 .. 7) */
-    uint8_t loop_mute, spare[7];
+    uint8_t loop_mute;
+    uint8_t fq[4];                              /* (0.11) the tempo a FREE loop gave: its quarter in frames, Q8, low byte
+                                                 * first; 0: `tempo` as it reads. `tempo` is then its nearest BPM */
+    uint8_t spare[3];
 } set_t;
 static set_t set;
+static uint32_t set_fq(void) { return (uint32_t)set.fq[0] | (uint32_t)set.fq[1] << 8 | (uint32_t)set.fq[2] << 16 | (uint32_t)set.fq[3] << 24; }
+static void set_fq_put(uint32_t q) { set.fq[0] = (uint8_t)q; set.fq[1] = (uint8_t)(q >> 8); set.fq[2] = (uint8_t)(q >> 16); set.fq[3] = (uint8_t)(q >> 24); }
 enum { CLICK_OFF, CLICK_REC, CLICK_ON, NCLICK };
 static const char *const CLICK_NAME[NCLICK] = {"OFF", "REC", "ON"};
 enum { GRID_32, GRID_16, GRID_8, GRID_4, NGRID };
@@ -307,7 +312,11 @@ static int store_boot(void)
         }
     }
     if (set.trk >= NTRK) set.trk = 0;
-    if (set.new_bars < 1u || set.new_bars > LOOP_BARS) set.new_bars = 4;
+    if (set.new_bars > LOOP_BARS) set.new_bars = 4;
+    {                                           /* a FREE tempo that is not `tempo`'s (an older firmware changed it), or no tempo at all */
+        uint32_t f = set_fq();
+        if (f && (f < 60u * FS * 256u / 240u || f > 60u * FS * 256u / 40u || (free_bpm10(f) + 5u) / 10u != set.tempo)) set_fq_put(0);
+    }
     if (set.grid >= NGRID) set.grid = GRID_16;
     session_load();
     return old != 0;

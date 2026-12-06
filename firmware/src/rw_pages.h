@@ -127,7 +127,7 @@ static void set_apply(void)
     for (t = 0; t < NTRK; t++) mix_set(t, set.level[t], set.pan[t], set.send[t]);
     ctl_dv_type = set.dv_type; ctl_dv_amt = set.dv_amt; ctl_dv_tone = set.dv_tone; ctl_dv_mix = set.dv_mix;
     ctl_m_vol = set.m_vol; ctl_m_dj = set.m_dj; ctl_m_drive = set.m_drive; ctl_m_comp = set.m_comp;
-    ctl_tempo = set.tempo; ctl_tune8 = set.tune * 256 / 100; ctl_fx_trk = TRK;
+    ctl_tempo = set.tempo; ctl_free_q8 = set_fq(); ctl_tune8 = set.tune * 256 / 100; ctl_fx_trk = TRK;
     sq_mute = set.loop_mute;
     if (sc_key != set.key || sc_scale != set.scale || sc_chord != set.chord) ctl_panic = 1;   /* (a held chord would not find its notes again) */
     sc_key = set.key; sc_scale = set.scale; sc_chord = set.chord;
@@ -142,6 +142,13 @@ static int32_t page_slot(uint32_t pg, uint32_t i)
     return pg == PG_PERFORM ? PERF[sp_engine(cur()->v)][perf_set[set.trk % NTRK] % NPERF][i & 3u].p : PAGE[pg % NPAGE].p[i & 3u];
 }
 static void fmt_pct127(char *s, uint32_t v) { fmt_u(s, (v * 100u + 63u) / 127u); }
+static void fmt_tempo(char *s)                  /* (0.11) a FREE loop's tempo shows its tenth: 96.4 */
+{
+    uint32_t f = set_fq(), b = free_bpm10(f);
+    if (ctl_ext_quarter) fmt_u(s, 60u * FS / ctl_ext_quarter);
+    else if (f) { fmt_u(s, b / 10u); scat(s, "."); fmt_u(s + slen(s), b % 10u); }
+    else fmt_u(s, set.tempo);
+}
 static void rd_get(uint32_t pg, uint32_t i, rd_t *r)
 {
     static const char *const DL[4] = {"TYPE", "DRIVE", "TONE", "MIX"};
@@ -164,7 +171,7 @@ static void rd_get(uint32_t pg, uint32_t i, rd_t *r)
     case G_TUNE: r->label = "TUNE"; if (set.tune < 0) { scat(r->val, "-"); fmt_u(r->val + 1, (uint32_t)-set.tune); } else { scat(r->val, set.tune ? "+" : ""); fmt_u(r->val + slen(r->val), (uint32_t)set.tune); } r->unit = "CENT"; break;
     case G_OCT: r->label = "OCTAVE"; if (set.oct < 0) { scat(r->val, "-"); fmt_u(r->val + 1, (uint32_t)-set.oct); } else { scat(r->val, set.oct ? "+" : ""); fmt_u(r->val + slen(r->val), (uint32_t)set.oct); } break;
     case G_VER: r->label = "VERSION"; scat(r->val, APP_VER); break;
-    case G_TEMPO: r->label = "TEMPO"; fmt_u(r->val, ctl_ext_quarter ? 60u * FS / ctl_ext_quarter : set.tempo); r->unit = "BPM"; break;
+    case G_TEMPO: r->label = "TEMPO"; fmt_tempo(r->val); r->unit = "BPM"; break;
     case G_CLICK: r->label = "CLICK"; scat(r->val, CLICK_NAME[set.click % NCLICK]); break;
     case G_SYNC: r->label = "SYNC"; scat(r->val, set.ext_off ? "OWN" : "AUTO"); break;
     case G_KEY: r->label = "KEY"; scat(r->val, KEY_NAME[set.key % 12u]); break;
@@ -198,7 +205,7 @@ static void rd_turn(uint32_t pg, uint32_t i, int32_t e)
     case G_MIDICH: set_step(&set.midi_ch, e, 0, 16); break;
     case G_TUNE: set.tune = (int8_t)clampi(set.tune + e, -50, 50); break;
     case G_OCT: set.oct = (int8_t)clampi(set.oct + e, -3, 3); break;
-    case G_TEMPO: if (!ctl_ext_quarter) set_step(&set.tempo, e, 40, 240); break;
+    case G_TEMPO: if (!ctl_ext_quarter) { set_step(&set.tempo, e, 40, 240); set_fq_put(0); } break;   /* (a turn: whole BPM again) */
     case G_CLICK: set_step(&set.click, e, 0, NCLICK - 1); break;
     case G_SYNC: set_step(&set.ext_off, e, 0, 1); if (set.ext_off) ctl_ext_quarter = 0; break;
     case G_KEY: set_step(&set.key, e, 0, 11); break;

@@ -7,33 +7,62 @@
  * SEQ goes from one to the other. On both: PLAY starts and stops, REC arms a pass on the track under the keys (and
  * ends it, or takes the arm back), SELECT changes that track, KNOB 1-4 mute the four loops (left: muted), SEL opens
  * the loop picker, EDIT the loop's set-up (again: FEEL; held: LOOP TOOLS), GLO the tempo, SAVE the library.
- * Red is only ever a pass being written. */
+ * Red is only ever a pass being written.
+ * (0.11) LOOP SET's LENGTH begins with FREE (rw_seq.h, rw_free.h): REC arms, the first note starts the loop, REC
+ * ends it and the tempo is what the loop turned out to be; PLAY instead of a note starts the transport at the
+ * tempo there is, and the pass is then FREE as every later one (whole bars at REC). */
 enum { SV_PHRASE, SV_OVER, SV_SET, SV_FEEL, SV_TOOLS, SV_CLEAR, SV_FIX1, SV_FIX2, SV_LIB, SV_PICK, SV_TEMPO, SV_MUTE, SV_ARM };
 static uint32_t sv = SV_PHRASE, sv_main = SV_PHRASE;
 static uint32_t tool_at, fix_at, lib_n, lib_act, lib_ask, pick_trk, pick_n, sv_edit_t, sv_full_t;
 static uint8_t q_no[NTRK], loop_edited[NTRK];   /* the library entry a queued loop is (+ 1); the loop differs from the library's */
 
-static uint32_t loop_bars(uint32_t t) { return lp_now[t]->n ? lp_now[t]->bars : set.new_bars; }
+static uint32_t loop_bars(uint32_t t) { return lp_now[t]->n ? lp_now[t]->bars : set.new_bars; }   /* 0: FREE */
+static char fr_msg[24];                         /* 96 BPM / 2 BARS */
+static void bars_text(char *s, uint32_t n) { if (!n) { s[0] = 0; scat(s, "FREE"); return; } fmt_u(s, n); scat(s, n == 1u ? " BAR" : " BARS"); }
+/* a FREE loop armed now would set the tempo: no loop in the session, the transport stands, no MIDI clock is followed */
+static uint32_t free_first(void)
+{
+    uint32_t t;
+    if (set.new_bars || sq_run || sq_start || ctl_ext_quarter) return 0;
+    for (t = 0; t < NTRK; t++) if (lp_now[t]->n) return 0;
+    return 1;
+}
 static void loop_changed(uint32_t t) { loop_edited[t] = 1; store_mark(ST_LOOP0 << t); }
 
 /* ---- the transport */
 static void tr_play(void)
 {
+    uint32_t taking;
     if (sq_run) { sq_stop = 1; return; }
+    fm1_irq_off();                              /* (0.11) a first FREE loop: PLAY ends its take as REC does; before its */
+    taking = sq_free == FR_TAKE;                /* first note PLAY starts the transport at the tempo there is */
+    if (taking) sq_rec_end = 1; else sq_free = FR_OFF;
+    fm1_irq_on();
+    if (taking) return;
     sq_start = 1u + (sq_rec == RS_ARMED ? (uint32_t)set.count_in * BAR_TICKS : 0u);
 }
 static void tr_arm(void)
 {
     uint32_t t = TRK;
     if (sq_queue >> t & 1u) { say("A LOOP IS QUEUED"); return; }
-    sq_rec_trk = t; sq_rec_len = loop_bars(t) * BAR_TICKS; sq_rec_end = 0;
+    uint32_t first = free_first() && !lp_now[t]->n;
+    sq_rec_trk = t; sq_rec_end = 0;
+    sq_rec_fit = !lp_now[t]->n && !set.new_bars;    /* FREE: as long as it is played, to LOOP_BARS */
+    sq_rec_len = (sq_rec_fit ? LOOP_BARS : loop_bars(t)) * BAR_TICKS;
     sq_rec = RS_ARMED;
+    sq_free = first ? FR_WAIT : FR_OFF;
 }
 static void tr_rec(void)
 {
     if (page != PG_SEQ) { page = PG_SEQ; sv = sv_main; }
     if (sq_rec == RS_WRITING) { sq_rec_end = 1; return; }
-    if (sq_rec == RS_ARMED) { sq_rec = RS_OFF; if (sv == SV_ARM) sv = sv_main; return; }
+    if (sq_rec == RS_ARMED) {
+        fm1_irq_off();
+        if (sq_free != FR_TAKE) { sq_free = FR_OFF; sq_rec = RS_OFF; sq_rec_fit = 0; }
+        fm1_irq_on();
+        if (sv == SV_ARM) sv = sv_main;
+        return;
+    }
     if (sv == SV_OVER) { sv = SV_ARM; return; }  /* over a backing: asked first */
     tr_arm();
     if (sv == SV_ARM) sv = sv_main;
@@ -42,7 +71,23 @@ static void tr_rec(void)
 static void loops_poll(void)
 {
     uint32_t t, tk;
-    ctl_click = set.click == CLICK_ON || (set.click == CLICK_REC && sq_rec != RS_OFF);
+    ctl_click = set.click == CLICK_ON || (set.click == CLICK_REC && sq_rec != RS_OFF && sq_free == FR_OFF);
+    if (ui_fr_done) {                           /* (0.11) a first FREE loop ended: the interrupt made the loop and its tempo */
+        uint32_t why = ui_fr_done - 1u;
+        ui_fr_done = 0;
+        t = sq_rec_trk % NTRK;
+        if (why == FREE_OK) {
+            uint32_t q8 = sq_free_q8, bpm = (free_bpm10(q8) + 5u) / 10u, bars = ui_fr_bars;
+            loop_copy(lp_undo[t], lp_spare[t]); lp_undo_ok[t] = 1;   /* (the spare: what the track had, nothing) */
+            loop_changed(t);
+            set_fq_put(q8); set.tempo = (uint8_t)clampi((int32_t)bpm, 40, 240);
+            set_changed();                      /* the engine now has the tempo from the settings: the same number */
+            sq_free_q8 = 0;
+            fmt_tempo(fr_msg); scat(fr_msg, " BPM / "); fmt_u(fr_msg + slen(fr_msg), bars); scat(fr_msg, bars == 1u ? " BAR" : " BARS");
+            say(fr_msg);
+        } else say(why == FREE_SHORT ? "UNDER 1 S: NOT KEPT" : "OVER 30 S: NOT KEPT");
+        if (ui_sq_full) { ui_sq_full = 0; sv_full_t = fm1_ms | 1u; }
+    }
     if (ui_sq_done) {                           /* a pass ended: its notes into the loop */
         ui_sq_done = 0;
         t = sq_rec_trk % NTRK;
@@ -178,7 +223,7 @@ static void loops_knobs(void)
         switch (sv) {
         case SV_PHRASE: case SV_OVER: case SV_MUTE: loop_mute_turn(i, e); break;
         case SV_SET:
-            if (i == 0u) set_step(&set.new_bars, e, 1, LOOP_BARS); else if (i == 1u) set_step(&set.count_in, e, 0, 2);
+            if (i == 0u) set_step(&set.new_bars, e, 0, LOOP_BARS); else if (i == 1u) set_step(&set.count_in, e, 0, 2);
             set_changed();
             break;
         case SV_FEEL:
@@ -188,7 +233,7 @@ static void loops_knobs(void)
         case SV_FIX1: if (i < 2u) fix_change(i, e); break;
         case SV_FIX2: if (i < 2u) fix_change(2u + i, e); break;
         case SV_LIB: if (i == 0u) { lib_n = (uint32_t)clampi((int32_t)lib_n + e, 0, (int32_t)NLIB - 1); lib_ask = 0; } break;
-        case SV_TEMPO: if (i == 0u && !ctl_ext_quarter) { set_step(&set.tempo, e, 40, 240); set_changed(); } break;
+        case SV_TEMPO: if (i == 0u && !ctl_ext_quarter) { set_step(&set.tempo, e, 40, 240); set_fq_put(0); set_changed(); } break;
         default: break;
         }
     }
@@ -241,23 +286,32 @@ static void scene_orbit(void)
     g_centre(38, &FONT_S, w, sc);
     v[0] = h[0] = 0;
     rc = writing ? RW_RED : tc;
-    if (sq_run && sq_pos < 0) {
+    if (sq_free == FR_TAKE) {                   /* (0.11) a first FREE loop: no bars yet, the time it has run */
+        uint32_t f = fr_frames, s10 = f * 10u / FS;
+        lab = "SECONDS"; fmt_u(v, s10 / 10u); scat(v, "."); fmt_u(v + slen(v), s10 % 10u);
+        seg = f / (FREE_MAX_FRAMES / 72u) + 1u; rc = RW_RED;
+        scat(h, "REC: CLOSE THE LOOP");
+    } else if (sq_run && sq_pos < 0) {
         uint32_t total = (uint32_t)set.count_in * BAR_TICKS, left = (uint32_t)-sq_pos;
         lab = "BEATS"; fmt_u(v, (left + TPQ - 1u) / TPQ);
         seg = total ? (total - left) * 72u / total : 0u; rc = RW_ORANGE;
         scat(h, "KEYS LIVE / WAIT");
     } else if (sq_run) {
-        lab = "BAR"; fmt_u(v, at / BAR_TICKS + 1u); scat(v, "/"); fmt_u(v + slen(v), len / BAR_TICKS);
+        lab = "BAR"; fmt_u(v, at / BAR_TICKS + 1u);
+        if (sq_rec_fit && sq_rec != RS_OFF && sq_rec_trk == t) { len = BAR_TICKS; at %= BAR_TICKS; }   /* (0.11) FREE: no last bar yet, the ring is the bar */
+        else { scat(v, "/"); fmt_u(v + slen(v), len / BAR_TICKS); }
         seg = at * 72u / len + 1u;
-        if (writing) scat(h, lp_now[t]->n ? "ADDING / REC: END PASS" : "FIRST PASS / KEYS WRITE");
+        if (writing && sq_rec_fit) scat(h, "FREE / REC: END ON THE BAR");
+        else if (writing) scat(h, lp_now[t]->n ? "ADDING / REC: END PASS" : "FIRST PASS / KEYS WRITE");
         else if (sq_rec == RS_ARMED) scat(h, "STARTS ON THE NEXT BAR");
         else if (sq_queue >> t & 1u) { queue_text(h, t); scat(h, " / NEXT BAR"); }
         else if (set.loop_mute >> t & 1u) { h[0] = TRK_L[t]; h[1] = 0; scat(h, " LOOP OFF / KEYS LIVE"); }
         else scat(h, lp_now[t]->n ? "REC: ADD A PASS" : "REC: RECORD A LOOP");
     } else {
-        fmt_u(v, loop_bars(t));
-        if (sq_rec == RS_ARMED) scat(h, set.count_in ? "PLAY: BEGIN COUNT" : "PLAY: BEGIN");
-        else { scat(h, "REC: ARM / "); fmt_u(h + slen(h), loop_bars(t)); scat(h, loop_bars(t) == 1u ? " BAR" : " BARS"); }
+        if (loop_bars(t)) fmt_u(v, loop_bars(t)); else scat(v, "FREE");
+        if (sq_free == FR_WAIT) scat(h, "PLAY A NOTE: IT STARTS");
+        else if (sq_rec == RS_ARMED) scat(h, set.count_in ? "PLAY: BEGIN COUNT" : "PLAY: BEGIN");
+        else { scat(h, "REC: ARM / "); bars_text(h + slen(h), loop_bars(t)); }
     }
     if (sv_full_t) { h[0] = 0; scat(h, "FULL / PASS KEPT"); }
     if (g_own(72, 108, seg * 131u + rc))
@@ -273,7 +327,7 @@ static void scene_orbit(void)
     g_centre(114, &FONT_L, v, RW_CREAM);
     pips(188, writing ? RW_RED : sq_run && sq_pos < 0 ? RW_ORANGE : tc);
     g_centre(198, &FONT_S, h, writing || sv_full_t ? RW_RED : RW_MUTED);
-    frame_foot(sq_run ? "PLAY: STOP  EDIT: MORE" : "PLAY: GO  EDIT: MORE");
+    frame_foot(sq_free == FR_TAKE ? "THE LOOP SETS THE TEMPO" : sq_run ? "PLAY: STOP  EDIT: MORE" : "PLAY: GO  EDIT: MORE");
 }
 static void scene_bands(void)
 {
@@ -312,6 +366,8 @@ static void scene_bands(void)
     }
     l[0] = 0;
     if (sv_full_t) scat(l, "FULL / PASS KEPT");
+    else if (sq_free == FR_TAKE) { uint32_t s10 = fr_frames * 10u / FS; scat(l, "FREE / "); fmt_u(l + slen(l), s10 / 10u); scat(l, "."); fmt_u(l + slen(l), s10 % 10u); scat(l, " S / REC: CLOSE"); }
+    else if (sq_free == FR_WAIT) { l[0] = TRK_L[sq_rec_trk % NTRK]; l[1] = 0; scat(l, " ARMED / PLAY A NOTE"); }
     else if (sq_run && sq_pos < 0) { fmt_u(l, ((uint32_t)-sq_pos + TPQ - 1u) / TPQ); scat(l, " BEATS TO RECORD"); }
     else if (sq_run) { scat(l, "BAR "); fmt_u(l + slen(l), (uint32_t)sq_pos / BAR_TICKS + 1u); scat(l, " / BEAT "); fmt_u(l + slen(l), (uint32_t)sq_pos % BAR_TICKS / TPQ + 1u); }
     else if (sq_rec == RS_ARMED) { l[0] = TRK_L[sq_rec_trk % NTRK]; l[1] = 0; scat(l, " ARMED / PLAY: COUNT"); }
@@ -328,7 +384,6 @@ static void sub_value(uint32_t i, const char *label, const char *v)
     g_text(14, y, &FONT_S, l, RW_MUTED);
     g_text(14, y + 18, &FONT_L, v, RW_CREAM);
 }
-static void bars_text(char *s, uint32_t n) { fmt_u(s, n); scat(s, n == 1u ? " BAR" : " BARS"); }
 static void scene_sub(void)
 {
     static const char *const TOOL[4] = {"UNDO PASS", "CLEAR LOOP", "FIX NOTES", "LOOP LIBRARY"};
@@ -347,6 +402,10 @@ static void scene_sub(void)
         if (set.count_in) bars_text(b, set.count_in); else scat(b, "OFF");
         sub_value(1, "COUNT IN", b);
         if (lp->n) { a[0] = 0; scat(a, "THIS LOOP HAS "); bars_text(a + slen(a), lp->bars); g_text(14, 176, &FONT_S, a, RW_MUTED); g_text(14, 194, &FONT_S, "CLEAR IT FOR A NEW LENGTH", RW_MUTED); }
+        else if (!set.new_bars) {               /* (0.11) */
+            g_text(14, 176, &FONT_S, free_first() ? "FIRST NOTE STARTS, REC ENDS" : "REC ENDS IT ON THE BAR", RW_MUTED);
+            g_text(14, 194, &FONT_S, free_first() ? "THE LOOP SETS THE TEMPO" : "AT THE TEMPO THERE IS", RW_MUTED);
+        }
         foot = "EDIT: FEEL   HOME: BACK";
         break;
     case SV_FEEL:
@@ -429,8 +488,8 @@ static void scene_sub(void)
         break;
     }
     case SV_TEMPO:
-        frame_head("TEMPO", tc, ctl_ext_quarter ? "MIDI CLOCK" : "INTERNAL CLOCK");
-        fmt_u(a, ctl_ext_quarter ? 60u * FS / ctl_ext_quarter : set.tempo);
+        frame_head("TEMPO", tc, ctl_ext_quarter ? "MIDI CLOCK" : set_fq() ? "FROM THE LOOP" : "INTERNAL CLOCK");
+        fmt_tempo(a);
         g_centre(72, &FONT_L, a, RW_CREAM);
         g_centre(118, &FONT_S, "BPM", tc);
         pips(158, tc);
@@ -451,7 +510,7 @@ static void scene_sub(void)
         r[0] = 0; scat(r, "LIVE "); r[5] = TRK_L[t]; r[6] = 0;
         frame_head(a, RW_ORANGE, r);
         bars_text(b, loop_bars(t)); g_centre(66, &FONT_L, b, RW_CREAM);
-        g_centre(120, &FONT_S, sq_run ? "REC AT NEXT BAR" : "PLAY STARTS THE COUNT", RW_ORANGE);
+        g_centre(120, &FONT_S, sq_run ? "REC AT NEXT BAR" : free_first() ? "THE FIRST NOTE STARTS IT" : "PLAY STARTS THE COUNT", RW_ORANGE);
         g_centre(160, &FONT_S, "KEYS WILL BE WRITTEN", RW_MUTED);
         foot = "REC: ARM   HOME: KEEP LIVE";
         break;

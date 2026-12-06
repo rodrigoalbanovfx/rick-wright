@@ -284,13 +284,27 @@ static void panel_knobs(void)
 }
 static void lights(void)
 {
-    static uint32_t prev = 0xFFFFFFFFu, beats, beat_t;
-    uint32_t lit = keys_prev, base = (uint32_t)((int32_t)KEY0 + 12 * set.oct), k;
+    static uint32_t prev = 0xFFFFFFFFu, glow_prev = 0xFFFFFFFFu, beats, beat_t;
+    uint32_t lit = keys_prev, base = (uint32_t)((int32_t)KEY0 + 12 * set.oct), k, state = 0, glow, e = sp_engine(cur()->v);
     for (k = 0; k < NV; k++)                    /* the voices that sound, on their keys */
         if (ui_vlevel[k] > 300 && ui_vnote[k] >= base && ui_vnote[k] < base + 27u) lit |= 1u << (ui_vnote[k] - base);
+    /* (0.11) the command keys show what they set: OP1 the track's HOLD; MONO or POLY how the sound is played - the
+     * POLY engine's play mode (neither for PAIR and STACK), and for the others the one they always are (LEAD mono,
+     * STRINGS and DRUMS every key). Dim under the notes; while HOME is held it is all the keys show, bright */
+    if (ctl_latch >> TRK & 1u) state |= 1u << KEY_HOLD;
+    if (e == EG_LEAD || (e == EG_POLY && cur()->v[SP_PLAY] == PM_MONO)) state |= 1u << KEY_MONO;
+    else if (e != EG_POLY || cur()->v[SP_PLAY] == PM_POLY) state |= 1u << KEY_POLY;
+    glow = state;
+    if (fm1_in.buttons >> BTN_HOME & 1u) { lit = state; glow = 0; }
+    if (glow != glow_prev) {
+        if (glow_prev == 0xFFFFFFFFu)           /* (0.11) the fourteen buttons always glow: their names read in the dark; */
+            for (k = 0; k < 14u; k++) fm1_led_key_glow(k, 1);   /* the one in use is lit over it */
+        glow_prev = glow;
+        for (k = 0; k < 27u; k++) fm1_led_key_glow(KEY_LED(k), glow >> k & 1u);
+    }
     if (ui_sq_beats != beats) { beats = ui_sq_beats; beat_t = fm1_ms; }
     if (sq_run && fm1_ms - beat_t < 90u) lit |= 1u << 27;               /* PLAY flashes on the beat */
-    if (cur()->v[SP_ARP]) lit |= 1u << 28;
+    if (cur()->v[SP_ARP] || page == PG_ARP) lit |= 1u << 28;
     if (set.oct < 0) lit |= 1u << 29;
     if (set.oct > 0) lit |= 1u << 30;
     if (sq_rec == RS_WRITING || (sq_rec == RS_ARMED && (fm1_ms / 250u) & 1u)) lit |= 1u << 31;
@@ -382,6 +396,6 @@ static void app_main(void)
             else scene_show(scene_edit, EDIT_STRIPS, 5);
         }
         idle_ok = 0;
-        store_idle(engine_quiet() && !sq_run);
+        store_idle(engine_quiet() && !sq_run && sq_rec == RS_OFF);   /* (0.11: an armed FREE loop stands, and will want its spare) */
     }
 }
