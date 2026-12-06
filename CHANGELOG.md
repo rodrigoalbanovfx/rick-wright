@@ -1,5 +1,15 @@
 # Changelog
 
+## Rick Wright 0.9.1 - 2026-12-06 (the update loader's screen)
+
+- **The update loader says RICK WRIGHT** (`LDR_NAME` in `firmware/loader/ldr_screen.c`; it said OBERVAVE). Eleven
+  letters are drawn at size 3 instead of 4 (the loader's own rule for a longer name), 195 of the 240 pixels wide.
+  Nothing else in the loader's source changes; its colours and texts stay. In the loader's image, compared
+  instruction by instruction with 0.9's: one store of the constant 4 is encoded in one instruction instead of two,
+  the name's size and row are 3 and 38 instead of 4 and 34, the name's pointer; every other instruction is the
+  same, with calls and pointers following the two bytes the code got shorter and the one byte the texts moved.
+- The app is 0.9's with the version text 0.9.1. Identity `FM-1_4309`, as every 0.9.x.
+
 ## Rick Wright 0.9 - 2026-12-06 (phase 3D: the last of the fork's name)
 
 - **The backup over USB is back, written anew** (`firmware/src/rw_backup.h`, `tools/rw_backup.html`): a page in
