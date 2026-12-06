@@ -168,7 +168,7 @@ static void smk_buttons(uint32_t b, uint32_t *dirty)
 /* ---- the faders: two banks, a fader acts once it moves */
 static void smk_faders(uint32_t *dirty_page, uint32_t *dirty_hdr, uint32_t *dirty_tags)
 {
-    static const int8_t FP[2][4] = {{P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}, {P_CHO_MIX, P_DLY_MIX, P_REV_MIX, -1}};
+    static const int8_t FP[2][4] = {{SP_CUTOFF, SP_RESO, SP_CONTOUR, SP_L_FADE}, {SP_CHO_MIX, SP_ECHO_MIX, SP_ROOM_MIX, -1}};
     static const char *const FN[2][4] = {{"CUTOFF", "RESO", "ENV AMT", "RELEASE"}, {"CHORUS", "DELAY", "REVERB", "MASTER"}};
     static char l1[32], l2[32];
     uint32_t i;
@@ -183,9 +183,9 @@ static void smk_faders(uint32_t *dirty_page, uint32_t *dirty_hdr, uint32_t *dirt
         if (v == smk_fad_last[i]) continue;
         smk_fad_last[i] = (uint8_t)v;
         if (p >= 0) {
-            set_param((uint32_t)p, (int32_t)(v * PDEF[p].max + 63u) / 127);
+            set_param((uint32_t)p, (int32_t)(v * SPDEF[p].max + 63u) / 127);
             param_value(val, (uint32_t)p, ed_patch((uint32_t)p)->v[p]);
-            if (p == P_CUTOFF) cut_shown_t = fm1_ms + 1u;
+            if (p == SP_CUTOFF) cut_shown_t = fm1_ms + 1u;
             *dirty_page = *dirty_hdr = 1;
             if (smk_bank) *dirty_tags = 1;      /* (the FX tag) */
         } else {
@@ -311,8 +311,8 @@ static void host_dump(void)
     for (p = 0; p < 16u; p++) printf(" %06X", padled_rgb[p]);
     printf("\n%6u ms  STATE bank=%u bend=%d vib=%d master=%d cutoff=%u reso=%u envamt=%u release=%u cho=%u dly=%u rev=%u"
            " trk=%u seqpg=%u len=%u held=%d view=%u rec=%u run=%u\n", fm1_ms, smk_bank, ctl_bend, ctl_vib, smk_master,
-           live.v[P_CUTOFF], live.v[P_RESO], live.v[P_FENV_AMT], live.v[P_AR], live.v[P_CHO_MIX], live.v[P_DLY_MIX],
-           live.v[P_REV_MIX], t, seq_pg[t], pat.trk[t].len, step_held, seq_shown(), rec, ctl_seq_run);
+           live.v[SP_CUTOFF], live.v[SP_RESO], live.v[SP_CONTOUR], live.v[SP_L_FADE], live.v[SP_CHO_MIX], live.v[SP_ECHO_MIX],
+           live.v[SP_ROOM_MIX], t, seq_pg[t], pat.trk[t].len, step_held, seq_shown(), rec, ctl_seq_run);
     printf("%6u ms  STEPS", fm1_ms);
     for (p = 0; p < 16u && seq_pg[t] * 16u + p < pat.trk[t].len; p++) {
         const step_t *st = seq_step(t, seq_pg[t] * 16u + p);

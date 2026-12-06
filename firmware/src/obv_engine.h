@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: one engine per track (P_ENGINE).
+/* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: one engine per track (SP_ENGINE).
  * 0.6: the voices are Rick Wright's own (rw_dsp.h, rw_poly.h, rw_lead.h, rw_strings.h, rw_drums.h); the two-oscillator
  * voice this file had (its cards, envelopes, LFO, allocation) is gone. What is left here: the note events, the held
  * keys, the arpeggiator, the click, the mixer and the output. 0.7: the mixer runs each track through Rick Wright's
@@ -17,7 +17,7 @@
 #define NPART 4u                               /* the four tracks' sounds */
 #define NHELD 16u
 /* four sounds, one per track (A's also sets the effects). The main loop writes, the ISR reads. */
-static patch_t live_p[NPART];
+static sound_t live_p[NPART];
 #define live (live_p[0])                        /* track A's sound: the effects' settings are its */
 /* the mixer (main loop writes): per track a level 0..127, a pan -64..64, a send into the effects 0..127; muted: bit t */
 static volatile uint8_t ctl_mix_lvl[NPART] = {100, 100, 100, 100};
@@ -150,24 +150,24 @@ static void arp_step(uint32_t p)
     const uint8_t *pv = pt[p].p->v;
     arp_t *a = &arp[p];
     uint8_t sorted[NHELD];
-    uint32_t i, j, n = nheld[p], oct = clampi(pv[P_ARP_OCT], 1, 4), len, k, mode = pv[P_ARP_MODE], idx;
+    uint32_t i, j, n = nheld[p], oct = clampi(pv[SP_ARP_RANGE], 1, 4), len, k, mode = pv[SP_ARP], idx;
     for (i = 0; i < n; i++) sorted[i] = held[p][i].note;
-    if (mode != A_PLAY)
+    if (mode != AR_PLAYED)
         for (i = 1; i < n; i++) {               /* insertion sort: 16 at most */
             uint8_t t = sorted[i];
             for (j = i; j && sorted[j - 1u] > t; j--) sorted[j] = sorted[j - 1u];
             sorted[j] = t;
         }
     len = n * oct;
-    if (mode == A_RND)
+    if (mode == AR_RANDOM)
         k = rw_rand(&rnd_state) % len;
-    else if (mode == A_UPDN && len > 2u) {
+    else if (mode == AR_UPDOWN && len > 2u) {
         if (a->pos >= 2u * len - 2u) a->pos = 0;
         k = a->pos < len ? a->pos : 2u * len - 2u - a->pos;
         a->pos++;
     } else {
         if (a->pos >= len) a->pos = 0;
-        k = mode == A_DOWN ? len - 1u - a->pos : a->pos;
+        k = mode == AR_DOWN ? len - 1u - a->pos : a->pos;
         a->pos++;
     }
     idx = k % n;
@@ -184,8 +184,8 @@ static void arp_tick(uint32_t p)
 {
     const uint8_t *pv = pt[p].p->v;
     arp_t *a = &arp[p];
-    uint32_t mode = pv[P_ARP_MODE], div = DIV_PER_QUARTER[pv[P_ARP_DIV] % NDIV], q;
-    if (mode == A_OFF) {
+    uint32_t mode = pv[SP_ARP], div = STEP_PER_QUARTER[pv[SP_ARP_STEP] % NSTEP], q;
+    if (mode == AR_OFF) {
         if (a->was_on) { arp_stop_note(p); a->was_on = 0; }
         return;
     }
@@ -194,7 +194,7 @@ static void arp_tick(uint32_t p)
     q = quarter_len();
     a->period = q / div;
     if (a->period < CTL) a->period = CTL;
-    a->gate_at = (a->period * (pv[P_ARP_GATE] + 1u)) >> 7;
+    a->gate_at = a->period * sp_in(pv, SP_ARP_GATE, 100) / 100u;   /* GATE in percent of the step; 100: tied */
     {                                           /* the transport running: on its grid (the first key: at once if just
                                                  * after a line, else on the next one), as a DAW's arp */
         uint32_t ph;
@@ -209,7 +209,7 @@ static void arp_tick(uint32_t p)
             if (ph < CTL || (a->cnt == 0xFFFFFFFFu && ph < a->period / 4u)) { a->cnt = ph; arp_stop_note(p); arp_step(p); return; }
             if (a->cnt == 0xFFFFFFFFu) return;  /* (waiting for the line) */
             a->cnt = ph;
-            if (a->sounding && a->cnt >= a->gate_at && pv[P_ARP_GATE] < 127u) arp_stop_note(p);
+            if (a->sounding && a->cnt >= a->gate_at && pv[SP_ARP_GATE] < 100u) arp_stop_note(p);
             return;
         }
     }
@@ -219,7 +219,7 @@ static void arp_tick(uint32_t p)
         arp_step(p);
     } else {
         a->cnt += CTL;
-        if (a->sounding && a->cnt >= a->gate_at && pv[P_ARP_GATE] < 127u) arp_stop_note(p);
+        if (a->sounding && a->cnt >= a->gate_at && pv[SP_ARP_GATE] < 100u) arp_stop_note(p);
     }
 }
 
@@ -228,7 +228,7 @@ static uint32_t sus_was;                        /* bit p: sound p was held */
 static inline uint32_t part_sus(uint32_t p) { return ctl_sustain || (ctl_hold >> p & 1u); }
 static void ev_note_on(uint32_t p, uint32_t note, uint32_t vel)
 {
-    uint32_t i, arp_on = pt[p].p->v[P_ARP_MODE] != A_OFF, sus = part_sus(p);
+    uint32_t i, arp_on = pt[p].p->v[SP_ARP] != AR_OFF, sus = part_sus(p);
     if (arp_on && sus) {                        /* latch: a new chord after all keys were up starts over */
         for (i = 0; i < nheld[p]; i++)
             if (held[p][i].phys) break;
@@ -255,7 +255,7 @@ static void ev_note_off(uint32_t p, uint32_t note)
     str_key_up(p, note);                        /* (Rick Wright) STRINGS knows its own keys: more than NHELD may be down */
     if (part_sus(p)) return;                    /* the pedal / its HOLD keeps it */
     held_remove(p, note);
-    if (pt[p].p->v[P_ARP_MODE] != A_OFF) return;
+    if (pt[p].p->v[SP_ARP] != AR_OFF) return;
     rw_note_off(p, note, 0);
 }
 
@@ -268,7 +268,7 @@ static void ev_sustain_up(uint32_t p)           /* the pedal / its HOLD let go: 
             if (held[p][i].phys) held[p][j++] = held[p][i];
             else gone[ng++] = held[p][i].note;
         nheld[p] = j;
-        if (pt[p].p->v[P_ARP_MODE] != A_OFF) return;
+        if (pt[p].p->v[SP_ARP] != AR_OFF) return;
         for (i = 0; i < ng; i++) rw_note_off(p, gone[i], 0);
         str_sustain_up(p);                      /* (Rick Wright) and the STRINGS keys the list of NHELD no longer had */
     }
@@ -328,7 +328,7 @@ static void engine_audio(int32_t *out, uint32_t n)
      * largest: as it was, to the bit); the echo's time, feedback and tone, the reverb's size, damping and pre-delay
      * and the chorus's rate and depth are those of the track the panel is on (ctl_fx_trk) */
     {
-        static const uint8_t MP[3] = {P_CHO_MIX, P_DLY_MIX, P_REV_MIX};
+        static const uint8_t MP[3] = {SP_CHO_MIX, SP_ECHO_MIX, SP_ROOM_MIX};
         uint8_t mx[3];
         for (i = 0; i < 3u; i++) {
             mx[i] = 0;
@@ -356,14 +356,14 @@ static void engine_audio(int32_t *out, uint32_t n)
     }
     eng_sounding = used;
     for (p = 0; p < NPART; p++) {               /* the mixer */
-        int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
+        int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = (lvl * lvl * 4096 / 10000 * pt[p].trim_q12) >> 12, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
         uint32_t pos = (uint32_t)(clampi(ctl_mix_pan[p], -64, 64) + 64);
         int32_t b0 = mix_b[p], bt = pt[p].boost_q12;
         if (!(used >> p & 1u)) { mix_g[p] = target; mix_b[p] = bt; continue; }
         mix_g[p] += (target - g0) / 2;
         mix_b[p] += (bt - b0) / 2;
-        gl = PAN_Q12[128u - pos] * 4096 / 2896; /* (centre = unity: the pan law's -3 dB taken back) */
-        gr = PAN_Q12[pos] * 4096 / 2896;
+        gl = RW_PAN[128u - pos] * 4096 / 2896; /* (centre = unity: the pan law's -3 dB taken back) */
+        gr = RW_PAN[pos] * 4096 / 2896;
         gl = gl > 4096 ? 4096 : gl; gr = gr > 4096 ? 4096 : gr;
         sc = ctl_mix_cho[p]; sd = ctl_mix_dly[p]; sr = ctl_mix_rev[p]; sv = ctl_mix_drv[p];
         if (fx_r[p][0] != 256u) sc = (sc * fx_r[p][0]) >> 8;   /* (0.5.2) the program's own MIX */

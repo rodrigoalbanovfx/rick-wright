@@ -134,19 +134,19 @@ static int str_render(uint32_t p, int32_t *out)
     strpart_t *s = &strp[p];
     const part_t *g = &pt[p];
     const uint8_t *pv = g->p->v;
-    int32_t acc[CTL], drop[CTL], corr[CTL + 1u], l8, l4, velk = pv[P_VEL_AMP], mod, G, ens, gain, t[3], dd[3], *line = str_line[p];
+    int32_t acc[CTL], drop[CTL], corr[CTL + 1u], l8, l4, velk = (int32_t)sp_in(pv, SP_VEL_LEVEL, 100), mod, G, ens, gain, t[3], dd[3], *line = str_line[p];
     int32_t jump = 0, slope = 0, ka, kr;
-    uint32_t i, k, n, wd, pcs = 0, on = g->eng == ENG_STRINGS;
+    uint32_t i, k, n, wd, pcs = 0, on = g->eng == EG_STRINGS;
     int32_t nsum = 0, c0, dc;
     uint16_t om[12];
     if (s->act[0] | s->act[1] | s->act[2] | s->act[3]) s->tail = STR_TAIL;
     else if (!s->tail) { s->nf16 = 0; s->comp = 4096; return 0; }
     else s->tail--;
     /* the master oscillators' pitch: bend, tune, the LFO's vibrato and the wheel's, all keys together */
-    mod = g->bend8 + ctl_tune8 + ((g->lfo_val * g->lfo_pd * 24) >> 15) + ((g->lfo_val * g->wheel_q * 4) >> 15);
-    l8 = pv[P_X1]; l8 = (l8 * l8) >> 7;
-    l4 = pv[P_X2]; l4 = (l4 * l4) >> 7;
-    ka = (int32_t)ENV_K_ATT[pv[P_AA]]; kr = (int32_t)ENV_K_DEC[pv[P_AR]];
+    mod = g->bend8 + ctl_tune8 + ((g->lfo_val * g->lfo_pd) >> 15) + ((g->lfo_val * g->wheel_q * 4) >> 15);
+    l8 = RW_LEVEL[sp_in(pv, SP_E1, 100)];    /* the registers' levels, 1008 = 0 dB */
+    l4 = RW_LEVEL[sp_in(pv, SP_E2, 100)];
+    ka = (int32_t)RW_RISE[sp_in(pv, SP_L_RISE, 200)]; kr = (int32_t)RW_FALL[sp_in(pv, SP_L_FADE, 200)];
     /* the keys: each one's envelope, then its two registers into the weights of its pitch class's dividers. A level
      * that moved is a step of the sum where the sawtooth stands now: it goes into the slope, spread over the block */
     for (wd = 0; wd < STR_NOTES / 32u; wd++) {
@@ -165,7 +165,7 @@ static int str_render(uint32_t p, int32_t *out)
                 q->level += (int32_t)(((int64_t)(0 - q->level) * kr) >> 24) - 32;
                 if (q->level < RW_ENV_FLOOR) { q->level = 0; s->act[wd] &= ~(1u << (n & 31u)); }
             }
-            a1 = ((q->level >> 9) * (32767 - ((((127 - (int32_t)q->vel) * velk) >> 7) * 258))) >> 15;
+            a1 = ((q->level >> 9) * (32767 - (((127 - (int32_t)q->vel) * velk * 660) >> 8))) >> 15;
             nsum += a1;
             da = a1 - q->amp;
             q->amp = (int16_t)a1;
@@ -187,13 +187,13 @@ static int str_render(uint32_t p, int32_t *out)
             o4 = o8 + 1u;
             if (o8 > s->omax[pc]) o8 = s->omax[pc];
             if (o4 > s->omax[pc]) o4 = s->omax[pc];
-            str_wt[pc][o8] += (a1 * l8 * 3) >> 6;   /* a key at full level: 3/4 of a poly voice per register, x 16 */
-            str_wt[pc][o4] += (a1 * l4 * 3) >> 6;
+            str_wt[pc][o8] += (a1 * l8 * 3) >> 9;   /* a key at full level: 3/4 of a poly voice per register, x 16 */
+            str_wt[pc][o4] += (a1 * l4 * 3) >> 9;
             om[pc] |= (uint16_t)(1u << o8 | 1u << o4);
             if (da) {
                 uint32_t ph = s->top[pc];
-                jump += (((da * l8 * 3) >> 6) * (((int32_t)((ph << o8) >> 16) - 32768) >> 2)) >> 13;
-                jump += (((da * l4 * 3) >> 6) * (((int32_t)((ph << o4) >> 16) - 32768) >> 2)) >> 13;
+                jump += (((da * l8 * 3) >> 9) * (((int32_t)((ph << o8) >> 16) - 32768) >> 2)) >> 13;
+                jump += (((da * l4 * 3) >> 9) * (((int32_t)((ph << o4) >> 16) - 32768) >> 2)) >> 13;
             }
         }
     }
@@ -269,7 +269,7 @@ static int str_render(uint32_t p, int32_t *out)
         if (!s->d[k]) s->d[k] = target;         /* (the first block) */
         dd[k] = (target - s->d[k]) / (int32_t)CTL;
     }
-    ens = pv[P_X3];
+    ens = ((int32_t)sp_in(pv, SP_E3, 100) * 127 + 50) / 100;
     gain = g->gain_q12;
     /* (0.3) the keys' sum is taken down by about the square root of how many sound (n^-3/8: keys that are not
      * octaves of each other add as the square root by themselves, and with the full square root a chord came out no

@@ -181,3 +181,22 @@ static inline __attribute__((always_inline)) int32_t rw_lad_run(const rw_lad_k *
     v = ((y - z[3]) * G) >> 12; y = v + z[3]; z[3] = y + v;
     return y;
 }
+
+/* ---- log2 and 2^x, for the compressor and the graphs (rw_curves.h) */
+static int32_t rw_log2(uint32_t x)              /* x > 0 -> log2(x), Q16 */
+{
+    int32_t e = 31;
+    uint32_t m, i;
+    if (!x) return -(32 << 16);
+    while (!(x >> e)) e--;
+    m = e >= 16 ? x >> (e - 16) : x << (16 - e);   /* 1 .. 2 in Q16 */
+    m -= 65536u; i = m >> 11;
+    return (e << 16) + (int32_t)RW_LOG2[i] + (int32_t)((((uint32_t)RW_LOG2[i + 1u] - RW_LOG2[i]) * (m & 2047u)) >> 11);
+}
+static int32_t rw_exp2(int32_t l)               /* 2^(l / 65536) in Q14, l within +-14 */
+{
+    int32_t e = l >> 16;
+    uint32_t f = (uint32_t)l & 0xFFFFu, i = f >> 11;
+    int32_t m = (int32_t)RW_EXP2[i] + (int32_t)((((uint32_t)RW_EXP2[i + 1u] - RW_EXP2[i]) * (f & 2047u)) >> 11);
+    return e >= 0 ? (e > 14 ? 0x7FFFFFFF : m << e) : (e < -14 ? 0 : m >> -e);
+}

@@ -1,5 +1,31 @@
 # Changelog
 
+## Rick Wright 0.8 - 2026-12-06 (phase 3C: its own instrument)
+
+- **The parameter table is Rick Wright's own** (`firmware/src/rw_params.h`, new, in place of OberVave's
+  `obv_params.h`): a sound is 68 values with their own names, order, ranges and laws, shown in their units -
+  levels in dB (half-dB steps; the program's LEVEL and the new TRIM in quarter dB), times in ms / s on one curve
+  (0.4 ms .. 16 s in 200 equal steps of ratio), the filter's cutoff in half semitones, the contour in 3/4 semitone,
+  pulse width, key follow and mixes in percent, detune in 1/256 semitone, the LFO 0.02 .. 50 Hz in 200 equal steps
+  of ratio, the echo's tone and the room's time, damping and pre-delay on scales of their own. With it go the last
+  laws kept from OberVave: the voice's (`part_prepare`) and the effects' (`rw_fx_set`). The tables are
+  `tools/rw_tables.py` -> `firmware/gen/rw_tables.h`; `obv_tables.h` and `tools/gen_tables.py` are deleted.
+- **The bank is a text file**: `firmware/bank/factory.txt`, one line per value that is not INIT's
+  (`tools/rw_bank.py` -> `firmware/gen/rw_bank.h`); `obv_patches.h` is deleted. The 58 programs were carried over
+  value by value to the nearest step of the new laws and checked against 0.7 by measurement (A-weighted loudness,
+  third-octave spectrum, level envelope): all within 0.3 dB and 1 dB a band, except where a free-running LFO
+  stands at another phase.
+- **TRIM**, a program's gain behind the track's soft stage (+-6 dB): the programs that 0.7 had to leave under
+  program 5's loudness, because more VOLUME would only have pushed the soft stage harder, are lifted with it -
+  GREAT GIG, ATOM HEART, ECLIPSE, YOUNG LUST, HEARTBEAT and 22 more (US & THEM, MONEY, BRICK PT 2, the kits ...),
+  as far as the output's limiter takes no more than 1.5 dB off a held sound's tallest peak, 3 dB off a struck
+  one's. HIGH HOPES stays where the owner set it.
+- **Sounds saved by 0.2 - 0.7 are converted** the first time 0.8 starts (`rw_old.h`, tables from
+  `tools/rw_migrate.py`): the user programs (tag RWP1 -> RWP2) and the sounds kept with the patterns
+  (RWS1 -> RWS2). A converted program plays as it did, to the nearest step of the new laws.
+- MIDI CC: the same numbers reach the same kinds of value (cutoff 74, resonance 71 ...), scaled over the new
+  ranges.
+
 ## Rick Wright 0.7 - 2026-12-06 (phase 3B: its own effects and master)
 
 - **The effects and the master are Rick Wright's own designs** (`firmware/src/rw_fx.h`, new): a bucket-brigade

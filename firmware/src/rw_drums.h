@@ -29,7 +29,6 @@
  * Fixed point, integers only. RAM: 8 voices x 4 tracks, about 6 KiB. */
 #define DR_VOICES 8u
 #define DR_NDRUM 16u
-#define DR_NKIT 5u
 enum { DN_LP, DN_BP, DN_HP };
 typedef struct {
     char name[6];
@@ -50,7 +49,6 @@ static const uint16_t DR_RATIO[6] = {4096, 6074, 7913, 10428, 10772, 15962};   /
 
 #define DR(name, p, sw, swt, drv, tl, td, nl, nd, nc, nq, nt, nsw, ml, md, mp, mc, ck, att, pan, ch) \
     {name, p, sw, swt, drv, tl, td, nl, nd, nc, nq, nt, nsw, ml, md, mp, mc, ck, att, pan, ch}
-static const char *const DR_KIT_NAME[DR_NKIT] = {"TIME", "SPEAK", "NUMB", "SHINE", "ONE"};
 static const uint8_t DR_TUNED[DR_NKIT] = {5, 11, 5, 12, 5};   /* the drum the eleven upper keys play chromatically */
 static const drum_t DR_KIT[DR_NKIT][DR_NDRUM] = {
     {   /* TIME: a tight kit, four tuned rototoms, the clocks, a bell and an alarm */
@@ -166,7 +164,8 @@ static drpart_t drp[NPART];
 static volatile uint8_t dr_ui_last[NPART];      /* the drum struck last (0..15) and, in bit 7 .. 4, its key of the tuned
                                                  * eleven + 1 (0: not one of them): the play page's curves */
 
-static uint32_t dr_kit(const uint8_t *pv) { return pv[P_X1] < DR_NKIT ? pv[P_X1] : DR_NKIT - 1u; }
+static inline int32_t dr_tune8(const uint8_t *pv) { return ((int32_t)sp_in(pv, SP_E2, 192) - 96) * 32; }   /* TUNE: an eighth of a semitone a step, Q8 */
+static uint32_t dr_kit(const uint8_t *pv) { return pv[SP_E1] < DR_NKIT ? pv[SP_E1] : DR_NKIT - 1u; }
 /* note -> the kit's drum; *semi: the tuned keys' transposition */
 static uint32_t dr_map(uint32_t kit, uint32_t note, int32_t *semi)
 {
@@ -178,11 +177,11 @@ static uint32_t dr_map(uint32_t kit, uint32_t note, int32_t *semi)
 }
 static uint32_t dr_dec(uint32_t idx, const uint8_t *pv)   /* a decay with the sound's DECAY knob: +-8 steps of 1.26 */
 {
-    return (uint32_t)clampi((int32_t)idx + ((int32_t)pv[P_X3] - 64) / 8, 0, 31);
+    return (uint32_t)clampi((int32_t)idx + (int32_t)sp_in(pv, SP_E3, 16) - 8, 0, 31);
 }
 static void dr_tone_bal(const uint8_t *pv, int32_t *tone, int32_t *noise)   /* TONE: Q7 gains */
 {
-    int32_t t = pv[P_CUTOFF];
+    int32_t t = pv[SP_CUTOFF] >> 1;         /* (the track's CUTOFF value, 0 .. 254) */
     *tone = t <= 64 ? 128 : (127 - t) * 128 / 63;
     *noise = t >= 64 ? 128 : t * 2;
 }
@@ -200,7 +199,7 @@ static void dr_note_on(uint32_t p, uint32_t note, uint32_t vel)
     for (i = 0; i < DR_VOICES; i++) {           /* its own voice back; else a free one; else the oldest */
         drvoice_t *q = &s->v[i];
         if (q->d && q->choke && q->choke == d->choke && q->id != id) { q->kt = q->kn = q->km = DR_K[3]; q->rise = 32768; }
-        if (q->d == d && q->base8 == ((int32_t)d->pitch + semi) * 256 + ((int32_t)pv[P_X2] - 64) * 48) w = q;
+        if (q->d == d && q->base8 == ((int32_t)d->pitch + semi) * 256 + dr_tune8(pv)) w = q;
     }
     if (!w) {
         for (i = 0; i < DR_VOICES; i++) {
@@ -214,7 +213,7 @@ static void dr_note_on(uint32_t p, uint32_t note, uint32_t vel)
     w->d = d; w->id = (uint8_t)id; w->choke = d->choke; w->age = ++s->age;
     w->ph = 0;
     if (!w->seed) w->seed = 0x9E3779B9u ^ (uint32_t)(p * 977u + (uint32_t)(w - s->v) * 131u + 1u);
-    w->base8 = ((int32_t)d->pitch + semi) * 256 + ((int32_t)pv[P_X2] - 64) * 48;
+    w->base8 = ((int32_t)d->pitch + semi) * 256 + dr_tune8(pv);
     w->poff = (int32_t)d->sweep * 256;
     lvl = velq >> 2;                            /* Q13 at full velocity: 8064 */
     w->at = ((lvl * d->tl / 127) * tg >> 7) << 10;   /* Q23 */
@@ -225,11 +224,11 @@ static void dr_note_on(uint32_t p, uint32_t note, uint32_t vel)
     w->kp = DR_K[d->swt & 31u];
     w->rise = d->att ? 0 : 32768;
     w->rstep = d->att ? (int32_t)(32768u * 16u * 100u / ((uint32_t)d->att * 44100u)) + 1 : 0;   /* per block: 10 ms x att */
-    w->ncut8 = clampi(((int32_t)d->ncut + (d->ncut ? semi : 0)) * 256 + ((int32_t)pv[P_X2] - 64) * 16, 0, 136 << 8);
+    w->ncut8 = clampi(((int32_t)d->ncut + (d->ncut ? semi : 0)) * 256 + dr_tune8(pv) / 3, 0, 136 << 8);
     rw_sv_set(&w->cn, w->ncut8, 8192 - (int32_t)d->nq * 60);
     rw_sv_set(&w->cm, clampi(((int32_t)d->mcut + semi) * 256, 0, 136 << 8), 5000);
     if (d->ml) {
-        uint32_t inc0 = rw_pitch(((int32_t)d->mp + semi) * 256 + ((int32_t)pv[P_X2] - 64) * 48);
+        uint32_t inc0 = rw_pitch(((int32_t)d->mp + semi) * 256 + dr_tune8(pv));
         for (j = 0; j < 6u; j++) w->minc[j] = (uint32_t)(((uint64_t)inc0 * DR_RATIO[j]) >> 12);
     }
     {
@@ -326,8 +325,8 @@ static int dr_render(uint32_t p, int32_t *out)
         }
         w->ph = ph; w->seed = seed;
     }
-    if (pt[p].p->v[P_DRIVE]) {                  /* (0.7) DRIVE, the play page's fourth knob: the kit through 2 tanh(x / 2), 1 .. 4 times in, the level kept */
-        int32_t push = 256 + pt[p].p->v[P_DRIVE] * 6, back = (32768 * 512) / (256 + push);
+    if (pt[p].p->v[SP_PUSH]) {                  /* (0.7) DRIVE, the play page's fourth knob: the kit through 2 tanh(x / 2), 0 .. 24 dB in, the level kept */
+        int32_t push = rw_db_q12((int32_t)sp_in(pt[p].p->v, SP_PUSH, 96)) >> 4, back = (32768 * 512) / (256 + push);
         for (i = 0; i < 2u * CTL; i++) out[i] = (rw_loop((rw_lim(out[i], -131071, 131071) * push) >> 8) * back) >> 15;
     }
     s->busy = busy;

@@ -25,7 +25,7 @@
 #define RW_VIOLET RGB(184, 140, 228)
 static const uint16_t RW_SPECTRUM[6] = {RW_RED, RW_ORANGE, RW_YELLOW, RW_GREEN, RW_BLUE, RW_VIOLET};
 /* the engines' colours (the design's): the poly voice has the Pad's blue until the Pad engine itself exists */
-static const uint16_t RW_ENGINE_C[NENGINE] = {[ENG_CLASSIC] = RW_BLUE, [ENG_LEAD] = RW_ORANGE, [ENG_STRINGS] = RW_YELLOW, [ENG_DRUMS] = RW_GREEN};
+static const uint16_t RW_ENGINE_C[NENGINE] = {[EG_POLY] = RW_BLUE, [EG_LEAD] = RW_ORANGE, [EG_STRINGS] = RW_YELLOW, [EG_DRUMS] = RW_GREEN};
 
 typedef struct {
     const char *label;
@@ -51,12 +51,12 @@ static void rw_polyline(const int16_t *xy, uint32_t n, uint16_t c)
     for (i = 1; i < n; i++) cv_line(xy[2u * i - 2u], xy[2u * i - 1u], xy[2u * i], xy[2u * i + 1u], c);
 }
 
-/* a ring of 36 chords (obv_tables.h's cosine, 5 degree steps) */
+/* a ring of 36 chords (rw_tables.h's cosine, 5 degree steps) */
 static void rw_ring(int32_t cx, int32_t cy, int32_t r, uint16_t c)
 {
     int32_t i, x0 = cx + r, y0 = cy;
     for (i = 2; i <= 72; i += 2) {
-        int32_t x1 = cx + ((r * COS_Q8[i % 72] + 128) >> 8), y1 = cy + ((r * COS_Q8[(i + 54) % 72] + 128) >> 8);
+        int32_t x1 = cx + ((r * RW_COS[i % 72] + 128) >> 8), y1 = cy + ((r * RW_COS[(i + 54) % 72] + 128) >> 8);
         cv_line(x0, y0, x1, y1, c);
         x0 = x1; y0 = y1;
     }
@@ -402,9 +402,9 @@ static void rw_splash(void)
 
 /* ---- the browser's body (rows 52..219): the pending slot large, its engine, its two neighbours, the rail */
 typedef struct {
-    char num[4], name[PATCH_NAME + 2];
+    char num[4], name[SOUND_NAME + 2];
     const char *engine, *state;                 /* state: PREVIEW, or LOADED when it is the sound that plays */
-    char prev[PATCH_NAME + 6], next[PATCH_NAME + 6];
+    char prev[SOUND_NAME + 6], next[SOUND_NAME + 6];
     uint16_t accent;
     uint32_t pos, count;                        /* the slot's place in its bank, the bank's size: the rail */
     int32_t plvl; uint32_t pph;                 /* (0.5.2) the ornament: its level 0..6 and the animation's step */
@@ -516,7 +516,7 @@ static void rw_browser(const rw_browser_t *b)
 
 /* ---- the save dialog's body: the destination, the name; the field in focus has a rule under it */
 typedef struct {
-    char dest[4], name[PATCH_NAME + 1];
+    char dest[4], name[SOUND_NAME + 1];
     const char *bank, *there, *hint;            /* the destination's bank, what is in that slot now, the line of help */
     uint32_t field, cursor;                     /* 0: the destination, 1: the name, at this character */
 } rw_save_t;
@@ -535,7 +535,7 @@ static void rw_save_scene(const rw_save_t *s)
     cv_text(12, 140, &FONT_L, s->name, RW_CREAM);
     if (!s->field) cv_line(12, 112, 59, 112, RW_YELLOW);
     else {                                      /* (the font is proportional: the rule sits under the character itself) */
-        char pre[PATCH_NAME + 1], ch[2] = {s->name[s->cursor], 0};
+        char pre[SOUND_NAME + 1], ch[2] = {s->name[s->cursor], 0};
         int32_t x0, w;
         for (i = 0; i < s->cursor; i++) pre[i] = s->name[i];
         pre[i] = 0;

@@ -108,25 +108,6 @@ static inline int32_t rw_sine(uint32_t ph)
     return (t * (16384 - (t < 0 ? -t : t))) >> 15;
 }
 
-/* ---- log2 and 2^x, for the compressor and the graphs (rw_curves.h) */
-static int32_t rw_log2(uint32_t x)              /* x > 0 -> log2(x), Q16 */
-{
-    int32_t e = 31;
-    uint32_t m, i;
-    if (!x) return -(32 << 16);
-    while (!(x >> e)) e--;
-    m = e >= 16 ? x >> (e - 16) : x << (16 - e);   /* 1 .. 2 in Q16 */
-    m -= 65536u; i = m >> 11;
-    return (e << 16) + (int32_t)RW_LOG2[i] + (int32_t)((((uint32_t)RW_LOG2[i + 1u] - RW_LOG2[i]) * (m & 2047u)) >> 11);
-}
-static int32_t rw_exp2(int32_t l)               /* 2^(l / 65536) in Q14, l within +-14 */
-{
-    int32_t e = l >> 16;
-    uint32_t f = (uint32_t)l & 0xFFFFu, i = f >> 11;
-    int32_t m = (int32_t)RW_EXP2[i] + (int32_t)((((uint32_t)RW_EXP2[i + 1u] - RW_EXP2[i]) * (f & 2047u)) >> 11);
-    return e >= 0 ? (e > 14 ? 0x7FFFFFFF : m << e) : (e < -14 ? 0 : m >> -e);
-}
-
 /* ---- the track's soft stage, the output's limiter */
 #define RW_TRK_KNEE 10900                       /* (0.3) the track's soft stage: straight to here, a tanh that ends at */
 #define RW_TRK_TOP 15600                        /* this: where program 5's (WELCOME's) own peaks stand before the effects */
@@ -204,32 +185,33 @@ static void rw_fx_init(void)
 
 /* a program's numbers, once per call of the audio ISR. p: the program whose shape the one chain has; mix: the three
  * returns (chorus, echo, reverb) 0 .. 127; quarter: frames in a quarter note */
-static void rw_fx_set(const patch_t *p, const uint8_t *mix, uint32_t quarter)
+static void rw_fx_set(const sound_t *p, const uint8_t *mix, uint32_t quarter)
 {
-    uint32_t div = p->v[P_DLY_TIME] % NDDIV, len;
-    int32_t v;
-    v = p->v[P_CHO_RATE]; cho_step = (uint32_t)(10 + ((v * v * 590) >> 14)) * 974u;   /* 0.1 .. 5.9 Hz */
-    cho_swing = p->v[P_CHO_DEPTH] * 67;         /* x the triangle's +-2048 = Q16 samples: up to +-6 ms around 12 ms */
-    cho_ret = mix[0];                           /* Q8 */
-    echo_ret = (mix[1] * 180) >> 7;             /* a return up to 0.7 of the dry sound */
-    rv_ret = (mix[2] * 180) >> 7;
-    echo_fb = p->v[P_DLY_FB] * 250;             /* Q15: up to 0.97 */
-    v = p->v[P_DLY_TONE]; echo_tone = rw_lim(((v * v) >> 6) + 8, 8, 256);   /* the low-pass's share a frame, Q8 */
-    if (p->v[P_REV_SIZE] != rv_size_seen) {     /* SIZE: how long the room rings. A line keeps, each time round, the share
-                                                 * that leaves the whole room at the knob's decay per second: the knob's
-                                                 * figure d (0.37 .. 0.96, kept from the plate the programs were made
-                                                 * with: d per 4400 frames of travel, by measurement) to the power length / 8800 */
+    const uint8_t *sv = p->v;
+    uint32_t div = sv[SP_ECHO_TIME] % NETIME, len, v;
+    cho_step = RW_CHO_STEP[sp_in(sv, SP_CHO_RATE, 100)];   /* 0.05 .. 8 Hz */
+    cho_swing = (int32_t)sp_in(sv, SP_CHO_DEPTH, 100) * 85;   /* x the triangle's +-2048 = Q16 samples: up to +-6 ms around 12 ms */
+    cho_ret = ((int32_t)mix[0] * 127 + 50) / 100;   /* Q8: the chorus beside the dry sound, up to half of it */
+    echo_ret = ((int32_t)mix[1] * 180 + 50) / 100;  /* a return up to 0.7 of the dry sound */
+    rv_ret = ((int32_t)mix[2] * 180 + 50) / 100;
+    echo_fb = (int32_t)sp_in(sv, SP_ECHO_FB, 194) * 164;   /* Q15: half a percent a step, up to 0.97 */
+    echo_tone = RW_ECHO_TONE[sp_in(sv, SP_ECHO_TONE, 100)];   /* the low-pass's share a frame, Q15 */
+    v = sp_in(sv, SP_ROOM_TIME, 127);
+    if (v != rv_size_seen) {                    /* DECAY: the seconds the room takes to fall 60 dB. A line keeps, each
+                                                 * time round, what leaves the whole room at that: the figure for 4400
+                                                 * frames of travel (rw_tables.py) to the power length / 8800 */
         static const uint16_t RV_LEN[RV_N] = {RV_L0, RV_L1, RV_L2, RV_L3, RV_L4, RV_L5, RV_L6, RV_L7};
-        int32_t lg;
+        int32_t lg = -(int32_t)RW_ROOM_LOG[v];
         uint32_t i;
-        rv_size_seen = v = p->v[P_REV_SIZE];
-        lg = rw_log2((uint32_t)(12000 + ((v * v * 19500) >> 14))) - (15 << 16);   /* log2 d, Q16 (negative) */
-        rv_level = 7300 - rw_lim(v - 40, 0, 60) * 35;   /* (a long ring stands higher in a network than on the plate: taken back, 0.89 .. 0.63) */
+        rv_size_seen = v;
+        rv_level = RW_ROOM_LEVEL[v];            /* (a long ring stands higher: taken back) */
         for (i = 0; i < RV_N; i++) rv_g[i] = rw_exp2((int32_t)(((int64_t)lg * (int32_t)(RV_LEN[i] * 65536u / 8800u)) >> 16)) << 1;   /* Q15 */
     }
-    rv_keep = 32768 - RW_ROOM_DAMP[p->v[P_REV_DAMP] & 127u];   /* DAMPING: the low-pass in every line's loop (rw_tables.py) */
-    rv_pre_k = 1u + (uint32_t)p->v[P_REV_PRE] * 41u;   /* up to 118 ms */
-    len = quarter * DDIV_NUM[div] / DDIV_DEN[div];
+    rv_keep = 32768 - RW_ROOM_DAMP[sp_in(sv, SP_ROOM_DAMP, 100)];   /* DAMPING: the low-pass in every line's loop */
+    rv_pre_k = 1u + sp_in(sv, SP_ROOM_PRE, 127) * 41u;   /* PREDELAY: 41 frames (0.93 ms) a step, up to 118 ms. (The step is
+                                                 * 0.7's: the room's first return stands against the dry sound, and a
+                                                 * program's balance moves with a few frames of it) */
+    len = quarter * ETIME_NUM[div] / ETIME_DEN[div];
     if (len > RW_ECHO_N - 32u) len = RW_ECHO_N - 32u;
     if (len < 64u) len = 64u;
     echo_goal = (int32_t)(len << 16);
@@ -299,11 +281,11 @@ static void rw_fx_run(int32_t *out, const int32_t *cs, const int32_t *es, const 
             hl = rw_ago_lin(&echo_l, (uint32_t)(echo_now + wob));   /* (a straight line between the samples: the top wears off round by round, as on tape) */
             hr = rw_ago_lin(&echo_r, (uint32_t)(echo_now - wob));
             /* the two filters' states in Q6: they come to rest where their input is */
-            echo_lp[0] += (((hr << 6) - echo_lp[0]) * echo_tone) >> 8;   /* what the right head read goes to the left track ... */
+            echo_lp[0] += (int32_t)(((int64_t)((hr << 6) - echo_lp[0]) * echo_tone) >> 15);   /* what the right head read goes to the left track ... */
             echo_hp[0] += ((echo_lp[0] - echo_hp[0]) * 93) / 32768;      /* (under 20 Hz it does not come round again) */
             x = es[i] + ((((echo_lp[0] - echo_hp[0]) / 64) * echo_fb) >> 15);
             rw_rec(&echo_l, rw_loop(x));                                 /* the tape: 2 tanh(x / 2) */
-            echo_lp[1] += (((hl << 6) - echo_lp[1]) * echo_tone) >> 8;   /* ... and the left head's to the right */
+            echo_lp[1] += (int32_t)(((int64_t)((hl << 6) - echo_lp[1]) * echo_tone) >> 15);   /* ... and the left head's to the right */
             echo_hp[1] += ((echo_lp[1] - echo_hp[1]) * 93) / 32768;
             rw_rec(&echo_r, rw_loop((((echo_lp[1] - echo_hp[1]) / 64) * echo_fb) >> 15));
             l += (hl * er) >> 8;

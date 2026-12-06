@@ -25,7 +25,7 @@ typedef struct { uint16_t len; uint8_t div, swing; int8_t transp; uint8_t mute, 
  * the player sets it on its step. After the steps, behind auto_magic: a pattern saved before has none (cleared at load) */
 #define NLANE 4u
 #define AUTO_NONE 0xFFu
-#define AUTO_MAGIC 0x4F545541u                  /* "AUTO" */
+#define AUTO_MAGIC 0x32545541u                  /* "AUT2": the lanes name values of 0.8's table (0.7's lanes, "AUTO", start empty) */
 typedef struct { uint8_t param, pad[3]; uint8_t v[SEQ_STEPS]; } lane_t;
 typedef struct { uint32_t magic; seqtrk_t trk[NTRK]; step_t st[NTRK][SEQ_STEPS]; uint32_t auto_magic; lane_t lane[NTRK][NLANE]; } pattern_t;
 
@@ -45,7 +45,7 @@ static pattern_t pat_q __attribute__((section(".pool"))), pat_old __attribute__(
 static volatile uint32_t ctl_pat_swap, ctl_pat_keep, ui_pat_swapped;   /* ctl_pat_swap: 1 waiting, 2 the ISR swaps, 0 */   /* keep: the one left goes to pat_old */
 /* (OberVave 3) every pattern has its own four sounds: they change with it on the same downbeat (snd_q in, the ones
  * left to snd_old), so the new pattern's first note already plays its own instrument */
-static patch_t snd_q[NTRK], snd_old[NTRK];
+static sound_t snd_q[NTRK], snd_old[NTRK];
 static volatile uint32_t ctl_snd_swap, ui_snd_swapped;   /* ui_: the sounds came with it (snd_old holds the ones left) */
 /* ISR -> main loop: where each track is (step, and how far into it, Q8) */
 static volatile uint32_t ui_seq_pos[NTRK], ui_seq_frac[NTRK], ui_seq_dur[NTRK], ui_seq_ticks, ui_seq_beat, ui_seq_bar_beat;
@@ -76,7 +76,7 @@ static void pat_init(pattern_t *p)
     for (t = 0; t < NTRK; t++) {
         for (i = 0; i < SEQ_STEPS; i++) step_clear(&p->st[t][i]);
         p->trk[t].len = 16;                     /* a bar of sixteenths each */
-        p->trk[t].div = D_16;
+        p->trk[t].div = ST_16;
         p->trk[t].swing = 50;
         p->trk[t].transp = 0;
         p->trk[t].mute = 0;
@@ -94,7 +94,7 @@ static void pat_factory(uint32_t n, pattern_t *p)
     pat_init(p);
     if (n != NPAT - 1u) return;
     for (i = 0; i < 16u; i++) { p->st[3][i].note[0] = BASS[i]; p->st[3][i].gate = 70; p->st[3][i].vel = i & 3u ? 80 : 100; }
-    p->trk[1].div = D_4; p->trk[1].len = 8;
+    p->trk[1].div = ST_4; p->trk[1].len = 8;
     for (i = 0; i < 8u; i++) {
         for (k = 0; k < 3u; k++) p->st[1][i].note[k] = CHORD[i / 4u][k];
         p->st[1][i].gate = (i & 3u) == 3u ? 110 : GATE_TIE;
@@ -225,7 +225,7 @@ static void seq_auto(uint32_t t, uint32_t i)
     for (l = 0; l < NLANE; l++) {
         const lane_t *a = &pat.lane[t][l];
         uint8_t v = a->v[i % SEQ_STEPS];
-        if (a->param == AUTO_NONE || v == AUTO_NONE || (ctl_auto_hold[t] >> l & 1u) || a->param >= NPARAM) continue;
+        if (a->param == AUTO_NONE || v == AUTO_NONE || (ctl_auto_hold[t] >> l & 1u) || a->param >= NSP) continue;
         live_p[t].v[a->param] = v;
     }
 }
@@ -326,7 +326,7 @@ static void seq_tick(void)
         uint32_t len = k->len;
         if (!len || !(ctl_trk_on >> t & 1u)) { seq_release_t(t); r->tie = 0; r->wait = NO_WAIT; r->hold_end = 0; continue; }
         if (r->cnt >= r->dur) {                 /* the next step */
-            uint32_t dv = DIV_PER_QUARTER[k->div % NDIV], base = q / dv, sw, carry = 0;
+            uint32_t dv = STEP_PER_QUARTER[k->div % NSTEP], base = q / dv, sw, carry = 0;
             r->frac += q % dv;                  /* (the rest of q spread over the steps: div steps are exactly a quarter) */
             if (r->frac >= dv) { r->frac -= dv; base++; }
             if (r->hold_end) { r->hold_end = 0; seq_release_t(t); }   /* (a carried note: over by now) */

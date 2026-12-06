@@ -325,6 +325,17 @@ static void write_ppm(uint32_t t)
     host_px = host_blits = 0;
 }
 
+/* (Rick Wright 0.8) RW_STORE_IN / RW_STORE_OUT: the simulator's flash read from / written to a file, so that what one
+ * version saved can be started by another (the migration tests) */
+static void host_store_file(int out)
+{
+    const char *name = getenv(out ? "RW_STORE_OUT" : "RW_STORE_IN");
+    FILE *f;
+    if (!name || !(f = fopen(name, out ? "wb" : "rb"))) return;
+    if (out) { fwrite(host_store, 1, sizeof host_store, f); fwrite(host_blob, 1, sizeof host_blob, f); fwrite(host_slot, 1, sizeof host_slot, f); }
+    else if (fread(host_store, 1, sizeof host_store, f) + fread(host_blob, 1, sizeof host_blob, f) + fread(host_slot, 1, sizeof host_slot, f)) { }
+    fclose(f);
+}
 static void write_wav(void)
 {
     char name[512];
@@ -339,6 +350,7 @@ static void write_wav(void)
     fclose(f);
     printf("sound  -> %s (%u frames)\n", name, wav_n);
     printf("trkpre %d %d %d %d\n", host_pre_pk[0], host_pre_pk[1], host_pre_pk[2], host_pre_pk[3]);   /* (Rick Wright 0.3) */
+    host_store_file(1);
     printf("trkgr %d %d %d %d\n", host_gr[0], host_gr[1], host_gr[2], host_gr[3]);   /* (0.7) [0]: the smallest gain the output's limiter used, Q16 */
 }
 
@@ -376,7 +388,7 @@ static void platform_poll(void)                 /* one call = one millisecond */
         if (script[step].smk == HS_SHOT) {
             write_ppm(fm1_ms);
         } else if (script[step].smk == HS_SET) {
-            if (script[step].sa < 9u) { host_set_at = script[step].sa; host_set_to = (uint8_t)script[step].sb; }
+            if (script[step].sa < 9u || script[step].sa >= 100u) { host_set_at = script[step].sa; host_set_to = (uint8_t)script[step].sb; }   /* (0.8) 100 + n: value n of the panel's sound */
         } else if (script[step].smk) {
 #if BOARD_SMK37
             static uint32_t vel = 100;
@@ -470,6 +482,7 @@ int main(int argc, char **argv)
     if (argc > 2) read_script(argv[2]);
     if (argc > 3) frame_fps = (uint32_t)atoi(argv[3]);
     perf_open();
+    host_store_file(0);
     app_main();
     return 0;
 }

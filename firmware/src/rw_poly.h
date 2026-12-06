@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Rodrigo Albano
  * Rick Wright - the POLY engine (0.6): its own polyphonic subtractive voice, written from scratch on rw_dsp.h. It
- * takes the place of the two-oscillator voice the fork started from; the parameters (and so the programs) are the
- * same ones, read the same way, so a program sounds as it did.
+ * took the place of the two-oscillator voice the fork started from. (0.8) It reads the sound's values by Rick Wright's
+ * own table and laws (rw_params.h): levels in half decibels, depths and times on exponential scales, the cutoff in
+ * half semitones - part_prepare below is where a stored value becomes what the voices compute with.
  *
- *   the voices      eight, shared by the four tracks. POLY takes them in turn; DUAL two per key, detuned and panned
- *                   apart; UNISON a group of 1 .. 8 for one key; MONO a group of one. Groups play legato (a key
+ *   the voices      eight, shared by the four tracks. POLY takes them in turn; PAIR two per key, detuned and panned
+ *                   apart; STACK a group of 1 .. 8 for one key; MONO a group of one. Groups play legato (a key
  *                   still down: the pitch moves, nothing restarts) and fall back to the key still held
  *   one voice       two oscillators (sawtooth, pulse or both; OSC 2 with its interval and fine tune, hard sync to
  *                   OSC 1, OSC 2 bending OSC 1's frequency: X-MOD) and noise into a mixer; the mixer's output through
@@ -27,7 +28,7 @@ enum { RW_REST, RW_RISING, RW_FALLING, RW_HOLDING, RW_FADING };
 typedef struct { uint32_t seg; int32_t lvl; } rw_env_t;
 #define RW_RC(lvl, to, k) ((int32_t)(((int64_t)((to) - (lvl)) * (int32_t)(k)) >> 24))
 
-/* rise, fall, fade: the knobs 0 .. 127; hold: the sustain level Q24; stretch: this voice's times, +-n/128 */
+/* rise, fall, fade: the knobs 0 .. 200; hold: the sustain level Q24; stretch: this voice's times, +-n/128 */
 static inline void rw_env_run(rw_env_t *e, uint32_t rise, uint32_t fall, int32_t hold, uint32_t fade, int32_t down, int32_t stretch)
 {
     int32_t k;
@@ -35,12 +36,12 @@ static inline void rw_env_run(rw_env_t *e, uint32_t rise, uint32_t fall, int32_t
     if (!down && e->seg != RW_REST) e->seg = RW_FADING;
     switch (e->seg) {
     case RW_RISING:                             /* towards 1 3/8, cut at 1: the curve of a capacitor that never arrives */
-        k = (int32_t)RW_RISE[rise & 127u]; k += (int32_t)(((int64_t)k * stretch) >> 7);
+        k = (int32_t)RW_RISE[rise > 200u ? 200u : rise]; k += (int32_t)(((int64_t)k * stretch) >> 7);
         e->lvl += RW_RC(e->lvl, RW_ENV_ONE + (RW_ENV_ONE * 3 >> 3), k);
         if (e->lvl >= RW_ENV_ONE) { e->lvl = RW_ENV_ONE; e->seg = RW_FALLING; }
         break;
     case RW_FALLING:                            /* towards the sustain level, and a slope of 1/2^20 a block so it gets there */
-        k = (int32_t)RW_FALL[fall & 127u]; k += (int32_t)(((int64_t)k * stretch) >> 7);
+        k = (int32_t)RW_FALL[fall > 200u ? 200u : fall]; k += (int32_t)(((int64_t)k * stretch) >> 7);
         e->lvl += RW_RC(e->lvl, hold, k) - 16;
         if (e->lvl <= hold + 64) { e->lvl = hold; e->seg = RW_HOLDING; }
         break;
@@ -48,7 +49,7 @@ static inline void rw_env_run(rw_env_t *e, uint32_t rise, uint32_t fall, int32_t
         e->lvl = hold;                          /* (the knob moves it) */
         break;
     case RW_FADING:
-        k = (int32_t)RW_FALL[fade & 127u]; k += (int32_t)(((int64_t)k * stretch) >> 7);
+        k = (int32_t)RW_FALL[fade > 200u ? 200u : fade]; k += (int32_t)(((int64_t)k * stretch) >> 7);
         e->lvl += RW_RC(e->lvl, 0, k) - 32;     /* (the slope ends the tail: the RC alone never does) */
         if (e->lvl < RW_ENV_FLOOR) { e->lvl = 0; e->seg = RW_REST; }
         break;
@@ -58,42 +59,39 @@ static inline void rw_env_run(rw_env_t *e, uint32_t rise, uint32_t fall, int32_t
 }
 
 /* ---- a track's sound, once per block */
-/* (0.3) VOLUME 101 .. 127 goes on above the square law in steps of 2/3 dB (2^((v - 100) / 9), Q12), taken in the
- * mixer before the track's output stage */
-static const uint16_t RW_VOL_OVER[28] = {4096, 4424, 4778, 5161, 5574, 6020, 6502, 7023, 7585, 8192, 8848, 9556, 10321, 11148,
-    12040, 13004, 14045, 15170, 16384, 17696, 19112, 20643, 22295, 24080, 26008, 28090, 30339, 32768};
 typedef struct {
-    const patch_t *p;
+    const sound_t *p;
     uint32_t eng;                               /* the track's engine this block, ENG_* */
     /* the LFO: one per track */
     uint32_t lfo_ph, lfo_was, lfo_next, lfo_seed;   /* the phase; the random shapes' last and next value */
     int32_t lfo_val;                            /* this block, -32768 .. 32767 */
     /* what moves slowly */
-    int32_t cut_sm, res_sm;                     /* CUTOFF and RESO, Q8, gliding to the knob in ~25 ms */
+    int32_t cut_sm, res_sm;                     /* CUTOFF (Q8 semitones over note 8) and RESO (Q8 of 0 .. 200), gliding to the knob in ~25 ms */
     int32_t bend_sm, bend8;                     /* the bend gliding (Q16 semitones, ~6 ms), and in Q8 */
     int32_t last_pitch16;                       /* the key before: where a glide starts */
     /* the knobs as the voices use them */
     uint32_t shape[2], pw[2], sync, xmod, kind, glide;
-    int32_t mix[3], mix_noise, push;            /* the mixer's levels 0 .. 126 (the third: LEAD's OSC 3), DRIVE's gain Q12 */
+    int32_t mix[3], mix_noise, push;            /* the mixer's levels 0 .. 1008 (the third: LEAD's OSC 3), DRIVE's gain Q12 */
     int32_t damp, fb;                           /* the resonance as the 12 dB filter takes it (2R, Q12) and the ladder (Q10) */
     int32_t w_lo, w_band, w_hi;                 /* how the 12 dB filter's three outputs are read, /128 */
-    int32_t o2_off8, o2_env;                    /* OSC 2: its interval and fine tune (Q8), the filter envelope on its pitch */
-    int32_t env_cut, key_cut, vel_cut;          /* onto the cutoff */
+    int32_t o2_off8, o2_env;                    /* OSC 2: its interval and fine tune (Q8), the filter envelope on its pitch (Q8 at the top) */
+    int32_t env_cut, key_cut, vel_cut;          /* onto the cutoff: Q8 semitones at the envelope's top, per key, per 256 of velocity */
     int32_t lfo_pd, lfo_cut, lfo_pw, lfo_amp, wheel_q;
     int32_t hold_f, hold_a;                     /* the sustain levels, Q24 */
-    int32_t age;                                /* VINTAGE 0 .. 127 */
-    int32_t gain_q12, boost_q12;                /* VOLUME: in the voices (to 100), in the mixer (above) */
+    int32_t age;                                /* VINTAGE as 0 .. 127 */
+    int32_t gain_q12, boost_q12;                /* VOLUME: in the voices (to 0 dB), in the mixer (above) */
+    int32_t trim_q12;                           /* TRIM: behind the track's soft stage (the mixer takes it) */
     int32_t o3_off8, loop_q;                    /* (LEAD) OSC 3's detune Q8, the feedback 0 .. 127 */
 } part_t;
 static part_t pt[NPART] = {
     {.p = &live_p[0], .last_pitch16 = 60 << 16, .lfo_seed = 0x2545F491u}, {.p = &live_p[1], .last_pitch16 = 60 << 16, .lfo_seed = 0x9E3779B9u},
     {.p = &live_p[2], .last_pitch16 = 60 << 16, .lfo_seed = 0x7F4A7C15u}, {.p = &live_p[3], .last_pitch16 = 60 << 16, .lfo_seed = 0x165667B1u}};
 
-static inline uint32_t part_engine(uint32_t part) { return patch_engine(pt[part].p->v); }
+static inline uint32_t part_engine(uint32_t part) { return sp_engine(pt[part].p->v); }
 /* the voice mode a track plays in: the LEAD is always MONO */
 static inline uint32_t part_mode(uint32_t part)
 {
-    return part_engine(part) == ENG_LEAD ? (uint32_t)M_MONO : pt[part].p->v[P_MODE];
+    return part_engine(part) == EG_LEAD ? (uint32_t)PM_MONO : pt[part].p->v[SP_PLAY] % NPLAY;
 }
 
 /* the LFO's wave at a phase: every shape starts where a key-synced vibrato should (the triangle at zero, rising) */
@@ -101,81 +99,92 @@ static int32_t rw_lfo_wave(const part_t *g, uint32_t ph, uint32_t shape)
 {
     int32_t s;
     switch (shape) {
-    case L_TRI:
+    case LS_TRI:
         s = (int32_t)(ph + 0x40000000u) >> 15;  /* -65536 .. 65535, folded */
         return (s < 0 ? -s - 1 : s) - 32768;
-    case L_SAW: return 32767 - (int32_t)(ph >> 16);
-    case L_RAMP: return (int32_t)(ph >> 16) - 32768;
-    case L_SQR: return ph >> 31 ? -32767 : 32767;
-    case L_SH: return (int32_t)g->lfo_next - 32768;
-    default:                                    /* RANDOM: a straight line from one random value to the next */
+    case LS_UP: return (int32_t)(ph >> 16) - 32768;
+    case LS_DOWN: return 32767 - (int32_t)(ph >> 16);
+    case LS_SQUARE: return ph >> 31 ? -32767 : 32767;
+    case LS_STEPS: return (int32_t)g->lfo_next - 32768;
+    default:                                    /* DRIFT: a straight line from one random value to the next */
         return (int32_t)g->lfo_was - 32768 + (int32_t)((((int32_t)g->lfo_next - (int32_t)g->lfo_was) * (int32_t)(ph >> 17)) >> 15);
     }
 }
 
+/* a stored value held inside its range (a byte from anywhere: a controller, an older save) */
+static inline uint32_t sp_in(const uint8_t *sv, uint32_t p, uint32_t top) { return sv[p] > top ? top : sv[p]; }
+static inline int32_t rw_db_q12(int32_t quarters)   /* a gain of n quarter decibels, Q12 */
+{
+    return rw_exp2(quarters * 2721) >> 2;       /* (65536 log2(10) / 80 a quarter) */
+}
+
 static void part_prepare(part_t *g)
 {
-    const uint8_t *pv = g->p->v;
-    uint32_t before = g->lfo_ph;
+    const uint8_t *sv = g->p->v;
+    uint32_t before = g->lfo_ph, k;
     int32_t d, t;
-    g->eng = patch_engine(pv);
+    g->eng = sp_engine(sv);
     /* the LFO */
-    g->lfo_ph += RW_LFO_STEP[pv[P_LFO_RATE] & 127u];
+    g->lfo_ph += RW_LFO_STEP[sp_in(sv, SP_LFO_RATE, 200)];
     if (g->lfo_ph < before) { g->lfo_was = g->lfo_next; g->lfo_next = rw_noise(&g->lfo_seed); }
-    g->lfo_val = rw_lfo_wave(g, g->lfo_ph, pv[P_LFO_SHAPE]);
+    g->lfo_val = rw_lfo_wave(g, g->lfo_ph, sv[SP_LFO_SHAPE]);
     /* the knobs that glide */
-    g->cut_sm += ((pv[P_CUTOFF] << 8) - g->cut_sm) >> 6;
-    g->res_sm += ((pv[P_RESO] << 8) - g->res_sm) >> 6;
-    t = ((ctl_bend * pv[P_BEND] * 256) >> 13) << 8;   /* the wheel's range, Q16 semitones */
+    g->cut_sm += ((sv[SP_CUTOFF] << 7) - g->cut_sm) >> 6;   /* (half a semitone a step) */
+    g->res_sm += ((sv[SP_RESO] << 8) - g->res_sm) >> 6;
+    t = ((ctl_bend * sv[SP_BEND] * 256) >> 13) << 8;   /* the wheel's range, Q16 semitones */
     g->bend_sm += (t - g->bend_sm) >> 4;
     if (g->bend_sm - t < 16 && t - g->bend_sm < 16) g->bend_sm = t;
     g->bend8 = (g->bend_sm + 128) >> 8;
-    /* oscillators and mixer: the levels by a square law */
-    g->shape[0] = pv[P_O1_WAVE] & 3u;
-    g->shape[1] = pv[P_O2_WAVE] & 3u;
-    g->pw[0] = ((uint32_t)pv[P_O1_PW] << 25) + (1u << 24);
-    g->pw[1] = ((uint32_t)pv[P_O2_PW] << 25) + (1u << 24);
-    d = pv[P_O1_LVL]; g->mix[0] = (d * d) >> 7;
-    d = pv[P_O2_LVL]; g->mix[1] = (d * d) >> 7;
-    d = pv[P_NOISE]; g->mix_noise = (d * d) >> 7;
-    d = pv[P_DRIVE]; g->push = 4096 + (d * d * 15 * 4096 / 16129);   /* 1 .. 16 times */
-    g->o2_off8 = ((int32_t)pv[P_O2_SEMI] - 24) * 256 + ((int32_t)pv[P_O2_FINE] - 64) * 2;
-    g->o2_env = (int32_t)pv[P_ENV_O2] - 64;
-    g->sync = pv[P_SYNC];
-    d = pv[P_XMOD]; g->xmod = (uint32_t)((d * d) >> 7);
-    g->glide = pv[P_GLIDE] ? RW_GLIDE[pv[P_GLIDE] & 127u] : 0u;
-    /* the filter */
-    g->kind = pv[P_FTYPE];
-    g->damp = 8192 - g->res_sm * 8400 / (127 * 256);   /* 2R: 2 .. a little under 0 */
-    g->fb = (8192 - g->damp) >> 1;              /* the ladder's loop, Q10: 0 .. 4.1 */
+    /* oscillators and mixer: the pulse's width in percent, the levels in half decibels */
+    g->shape[0] = sv[SP_A_SHAPE] & 3u;
+    g->shape[1] = sv[SP_B_SHAPE] & 3u;
+    k = sp_in(sv, SP_A_WIDTH, 99); g->pw[0] = (k ? k : 1u) * 42949673u;
+    k = sp_in(sv, SP_B_WIDTH, 99); g->pw[1] = (k ? k : 1u) * 42949673u;
+    g->mix[0] = RW_LEVEL[sp_in(sv, SP_A_LEVEL, 100)];
+    g->mix[1] = RW_LEVEL[sp_in(sv, SP_B_LEVEL, 100)];
+    g->mix_noise = RW_LEVEL[sp_in(sv, SP_NOISE, 100)];
+    g->push = rw_db_q12((int32_t)sp_in(sv, SP_PUSH, 96));   /* 0 .. 24 dB into the filter's input stage */
+    g->o2_off8 = ((int32_t)sp_in(sv, SP_B_PITCH, 48) - 24) * 256 + ((int32_t)sv[SP_B_FINE] - 128);
+    g->o2_env = ((int32_t)sp_in(sv, SP_B_SWEEP, 192) - 96) * 64;   /* a quarter of a semitone a step */
+    g->sync = sv[SP_SYNC];
+    g->xmod = sp_in(sv, SP_CROSS, 126);
+    k = sp_in(sv, SP_GLIDE, 100);
+    g->glide = k ? RW_GLIDE[k] : 0u;
+    /* the filter: the resonance is the loop's gain, 0 .. 4.1 (Q10); the 12 dB filter takes it as its damping 2R (Q12) */
+    g->kind = sv[SP_FILTER] % NFILTER;
+    g->fb = (g->res_sm * 21) >> 8;
+    g->damp = 8192 - 2 * g->fb;
     g->w_lo = g->w_band = g->w_hi = 0;
     switch (g->kind) {
-    case F_HP12: g->w_hi = 128; break;
-    case F_BP12: g->w_band = 128; break;
-    case F_NOTCH: g->w_lo = g->w_hi = 128; break;
-    case F_SEM: g->w_hi = pv[P_FMORPH]; g->w_lo = 128 - g->w_hi; break;   /* low .. notch .. high */
+    case FK_HIGH: g->w_hi = 128; break;
+    case FK_BAND: g->w_band = 128; break;
+    case FK_NOTCH: g->w_lo = g->w_hi = 128; break;
+    case FK_BLEND: g->w_hi = (int32_t)sp_in(sv, SP_BLEND, 100) * 128 / 100; g->w_lo = 128 - g->w_hi; break;   /* low .. notch .. high */
     default: g->w_lo = 128; break;
     }
-    g->env_cut = (int32_t)pv[P_FENV_AMT] - 64;
-    g->key_cut = pv[P_KEYTRK];
-    g->vel_cut = pv[P_VEL_FLT];
-    /* the LFO's ways, square law on the three that are heard as intervals */
-    d = pv[P_LFO_PITCH]; g->lfo_pd = (d * d) >> 7;
-    d = pv[P_LFO_FLT]; g->lfo_cut = (d * d) >> 7;
-    d = pv[P_LFO_PWM]; g->lfo_pw = (d * d) >> 7;
-    g->lfo_amp = pv[P_LFO_AMP];
-    g->wheel_q = pv[P_MOD_DEPTH];               /* (the knob and the mod wheel are one value) */
-    g->hold_f = pv[P_FS] * (RW_ENV_ONE / 127);
-    g->hold_a = pv[P_AS] * (RW_ENV_ONE / 127);
-    g->age = pv[P_VINTAGE];
-    d = pv[P_VOLUME];
-    g->gain_q12 = d <= 100 ? (d * d) >> 2 : 2500;
-    g->boost_q12 = d <= 100 ? 4096 : RW_VOL_OVER[d - 100];
-    if (g->eng == ENG_LEAD) {                   /* (rw_lead.h) always the ladder, no sync, no X-MOD */
-        g->kind = F_LP24;
-        d = pv[P_X1]; g->mix[2] = (d * d) >> 7;
-        g->o3_off8 = pv[P_X2] >> 1;             /* 0 .. +25 cents */
-        g->loop_q = pv[P_X3];
+    g->env_cut = ((int32_t)sp_in(sv, SP_CONTOUR, 254) - 127) * 192;   /* 3/4 semitone a step */
+    g->key_cut = (int32_t)sp_in(sv, SP_FOLLOW, 150) * 256 / 100;       /* percent of a semitone per key */
+    g->vel_cut = (int32_t)sp_in(sv, SP_VEL_CUT, 100) * 163;            /* 100: 32 semitones from the softest key to the hardest */
+    /* the LFO's ways: on the pitch 3 cents .. an octave, on the cutoff four times that, on the width up to a quarter of the cycle */
+    g->lfo_pd = RW_DEPTH[sp_in(sv, SP_LFO_PITCH, 127)];
+    g->lfo_cut = (int32_t)RW_DEPTH[sp_in(sv, SP_LFO_CUT, 127)] * 4;
+    g->lfo_pw = (int32_t)sp_in(sv, SP_LFO_WIDTH, 100) * 328;
+    g->lfo_amp = ((int32_t)sp_in(sv, SP_LFO_LEVEL, 100) * 127 + 50) / 100;
+    g->wheel_q = sp_in(sv, SP_WHEEL, 127);      /* (the knob and the mod wheel are one value) */
+    g->hold_f = (int32_t)sp_in(sv, SP_C_HOLD, 200) * (RW_ENV_ONE / 200);
+    g->hold_a = (int32_t)sp_in(sv, SP_L_HOLD, 200) * (RW_ENV_ONE / 200);
+    g->age = ((int32_t)sp_in(sv, SP_DRIFT, 100) * 127 + 50) / 100;
+    /* VOLUME, a quarter of a decibel a step around 128: under it in the voices, over it in the mixer before the
+     * track's soft stage (so a sound can be pushed into it); TRIM behind that stage */
+    d = (int32_t)sp_in(sv, SP_LEVEL, 200);
+    g->gain_q12 = !d ? 0 : d >= 128 ? 2500 : (2500 * rw_db_q12(d - 128)) >> 12;
+    g->boost_q12 = d > 128 ? rw_db_q12(d - 128) : 4096;
+    g->trim_q12 = rw_db_q12((int32_t)sp_in(sv, SP_TRIM, 48) - 24);
+    if (g->eng == EG_LEAD) {                    /* (rw_lead.h) always the ladder, no sync, no X-MOD */
+        g->kind = FK_LADDER;
+        g->mix[2] = RW_LEVEL[sp_in(sv, SP_E1, 100)];
+        g->o3_off8 = (int32_t)sp_in(sv, SP_E2, 64);   /* 0 .. +25 cents */
+        g->loop_q = ((int32_t)sp_in(sv, SP_E3, 100) * 127 + 50) / 100;
     }
 }
 
@@ -231,10 +240,10 @@ static void pv_strike(pvoice_t *v, uint32_t track, uint32_t key, uint32_t vel, i
     v->born = ++pv_clock;
     v->off8 = off8;
     v->goal16 = NOTE16(key);
-    v->pitch16 = pv[P_GLIDE] ? pt[track].last_pitch16 : v->goal16;
+    v->pitch16 = pv[SP_GLIDE] ? pt[track].last_pitch16 : v->goal16;
     v->env_f.seg = v->env_a.seg = RW_RISING;    /* (from the level they are at: no click on a stolen voice) */
     v->lfo_age = 0;
-    v->lfo_in = pv[P_LFO_DELAY] ? 0 : 32767;
+    v->lfo_in = pv[SP_LFO_WAIT] ? 0 : 32767;
     pv_place(v, pan);
 }
 
@@ -264,7 +273,7 @@ static uint32_t pv_take(uint32_t track, uint32_t group, uint32_t not)
 static uint32_t pv_group_size(uint32_t track)
 {
     uint32_t m = part_mode(track);
-    return m == M_MONO ? 1u : m == M_UNISON ? (uint32_t)rw_lim(pt[track].p->v[P_UNI_N], 1, (int32_t)NV) : 0u;
+    return m == PM_MONO ? 1u : m == PM_STACK ? (uint32_t)rw_lim(pt[track].p->v[SP_STACK], 1, (int32_t)NV) : 0u;
 }
 
 static void str_note_on(uint32_t p, uint32_t note, uint32_t vel);   /* the STRINGS engine (rw_strings.h) */
@@ -282,14 +291,14 @@ static void rw_note_on(uint32_t track, uint32_t key, uint32_t vel)
 {
     const uint8_t *pv = pt[track].p->v;
     uint32_t eng = part_engine(track), mode = part_mode(track), n, i, legato = 0;
-    int32_t wide = (pv[P_UNI_DET] * pv[P_UNI_DET]) >> 6, spread = pv[P_SPREAD];   /* the detune, 1/256 semitone */
-    if (eng == ENG_STRINGS) { str_note_on(track, key, vel); pt[track].last_pitch16 = NOTE16(key); return; }
-    if (eng == ENG_DRUMS) { dr_note_on(track, key, vel); return; }
-    if (mode == M_POLY) {
+    int32_t wide = (int32_t)sp_in(pv, SP_DETUNE, 252), spread = ((int32_t)sp_in(pv, SP_WIDE, 100) * 127 + 50) / 100;   /* the detune, 1/256 semitone */
+    if (eng == EG_STRINGS) { str_note_on(track, key, vel); pt[track].last_pitch16 = NOTE16(key); return; }
+    if (eng == EG_DRUMS) { dr_note_on(track, key, vel); return; }
+    if (mode == PM_POLY) {
         i = pv_take(track, 0, 0);
         pv_strike(&pvc[i], track, key, vel, 0, (PV_PLACE[i] * spread) >> 7);
         pvc[i].tied = 0;
-    } else if (mode == M_DUAL) {
+    } else if (mode == PM_PAIR) {
         uint32_t a = pv_take(track, 0, 0), b;
         pv_strike(&pvc[a], track, key, vel, -wide / 2, (-48 * spread) >> 7);
         pvc[a].tied = 0;
@@ -326,7 +335,7 @@ static void rw_note_on(uint32_t track, uint32_t key, uint32_t vel)
             if (legato) {
                 v->key = (uint8_t)key;
                 v->goal16 = NOTE16(key);
-                if (!pv[P_GLIDE]) v->pitch16 = v->goal16;
+                if (!pv[SP_GLIDE]) v->pitch16 = v->goal16;
                 v->off8 = off;
                 v->down = 1;
                 pv_place(v, pan);
@@ -336,7 +345,7 @@ static void rw_note_on(uint32_t track, uint32_t key, uint32_t vel)
         }
     }
     pt[track].last_pitch16 = NOTE16(key);
-    if (pv[P_LFO_PHASE] == LP_SYNC && !legato) {   /* the first key of a chord starts the LFO over */
+    if (pv[SP_LFO_START] == LB_KEY && !legato) {   /* the first key of a chord starts the LFO over */
         for (i = 0; i < NV; i++)
             if (pvc[i].down && pvc[i].track == track && pvc[i].key != key) break;
         if (i == NV) pt[track].lfo_ph = 0;
@@ -350,7 +359,7 @@ static void rw_note_off(uint32_t track, uint32_t key, uint32_t from_arp)
     const uint8_t *pv = pt[track].p->v;
     uint32_t i, eng = part_engine(track), n = pv_group_size(track);
     str_note_off(track, key);                   /* (a STRINGS key if it is one - also after the engine was changed) */
-    if (n && eng != ENG_STRINGS && eng != ENG_DRUMS && !from_arp && nheld[track] && pv[P_ARP_MODE] == A_OFF) {
+    if (n && eng != EG_STRINGS && eng != EG_DRUMS && !from_arp && nheld[track] && pv[SP_ARP] == AR_OFF) {
         const pvoice_t *first = &pvc[pv_group[track][0]];
         if (pv_group_n[track] && first->down && first->track == track && first->tied && first->key == key) {
             for (i = 0; i < pv_group_n[track]; i++) {
@@ -358,7 +367,7 @@ static void rw_note_off(uint32_t track, uint32_t key, uint32_t from_arp)
                 if (v->track != track || !v->tied) continue;   /* (another track took it meanwhile) */
                 v->key = held[track][nheld[track] - 1u].note;
                 v->goal16 = NOTE16(v->key);
-                if (!pv[P_GLIDE]) v->pitch16 = v->goal16;
+                if (!pv[SP_GLIDE]) v->pitch16 = v->goal16;
             }
             pt[track].last_pitch16 = first->goal16;
         }
@@ -383,10 +392,10 @@ static void rw_notes_off(void)
     for (i = 0; i < NPART; i++) { str_release_part(i); dr_release_part(i); }
 }
 
-/* a pulse width under the LFO: never narrower than 1/64 of the cycle */
-static inline uint32_t pv_width(uint32_t base, int32_t mod)
+/* a pulse width under the LFO (mod: the LFO x the depth's phase per unit): never narrower than 1/64 of the cycle */
+static inline uint32_t pv_width(uint32_t base, int64_t mod)
 {
-    int64_t w = (int64_t)base + (int64_t)mod * 256;
+    int64_t w = (int64_t)base + mod;
     const int64_t edge = 1 << 26;
     return (uint32_t)(w < edge ? edge : w > 0xFFFFFFFFll - edge ? 0xFFFFFFFFll - edge : w);
 }
@@ -406,13 +415,13 @@ static void pv_control(pvoice_t *v, uint32_t n)
         if (!g->glide || (way > -64 && way < 64)) v->pitch16 = v->goal16;
         else v->pitch16 += (int32_t)(((int64_t)way * g->glide) >> 16);
     }
-    rw_env_run(&v->env_f, pv[P_FA], pv[P_FD], g->hold_f, pv[P_FR], v->down, stretch);
-    rw_env_run(&v->env_a, pv[P_AA], pv[P_AD], g->hold_a, pv[P_AR], v->down, stretch);
+    rw_env_run(&v->env_f, pv[SP_C_RISE], pv[SP_C_FALL], g->hold_f, pv[SP_C_FADE], v->down, stretch);
+    rw_env_run(&v->env_a, pv[SP_L_RISE], pv[SP_L_FALL], g->hold_a, pv[SP_L_FADE], v->down, stretch);
     env = v->env_f.lvl >> 9;                    /* Q15 */
     /* the LFO as this voice has it: its own phase in SPREAD (an eighth of a cycle apart), fading in after DELAY */
-    lfo = pv[P_LFO_PHASE] == LP_SPREAD ? rw_lfo_wave(g, g->lfo_ph + (n << 29), pv[P_LFO_SHAPE]) : g->lfo_val;
+    lfo = pv[SP_LFO_START] == LB_FAN ? rw_lfo_wave(g, g->lfo_ph + (n << 29), pv[SP_LFO_SHAPE]) : g->lfo_val;
     if (v->lfo_in < 32767) {
-        uint32_t wait = RW_LFO_WAIT[pv[P_LFO_DELAY] & 127u];
+        uint32_t wait = RW_LFO_WAIT[sp_in(pv, SP_LFO_WAIT, 100)];
         if (v->lfo_age >= wait) {               /* the fade takes half the delay again */
             v->lfo_in += 32767 / (int32_t)(wait / 2u + 1u) + 1;
             if (v->lfo_in > 32767) v->lfo_in = 32767;
@@ -429,24 +438,24 @@ static void pv_control(pvoice_t *v, uint32_t n)
 #if BOARD_SMK37
     pitch += (lfo * ctl_vib) >> 15;
 #endif
-    vib = (lfo * g->lfo_pd * 24) >> 15;
-    p1 = pitch + (pv[P_LFO_PITCH_TO] != TO_O2 ? vib : 0);
-    p2 = pitch + (pv[P_LFO_PITCH_TO] != TO_O1 ? vib : 0) + g->o2_off8 + ((env * g->o2_env * 97) >> 15);
+    vib = (lfo * g->lfo_pd) >> 15;
+    p1 = pitch + (pv[SP_LFO_PITCH_ON] != ON_B ? vib : 0);
+    p2 = pitch + (pv[SP_LFO_PITCH_ON] != ON_A ? vib : 0) + g->o2_off8 + (int32_t)(((int64_t)env * g->o2_env) >> 15);
     v->step[0] = rw_pitch(p1);
     v->step[1] = rw_pitch(p2);
-    v->pw[0] = pv_width(g->pw[0], pv[P_LFO_PWM_TO] != TO_O2 ? lfo * g->lfo_pw : 0);
-    v->pw[1] = pv_width(g->pw[1], pv[P_LFO_PWM_TO] != TO_O1 ? lfo * g->lfo_pw : 0);
+    v->pw[0] = pv_width(g->pw[0], pv[SP_LFO_WIDTH_ON] != ON_B ? (int64_t)lfo * g->lfo_pw : 0);
+    v->pw[1] = pv_width(g->pw[1], pv[SP_LFO_WIDTH_ON] != ON_A ? (int64_t)lfo * g->lfo_pw : 0);
     /* cutoff, Q8 semitones: the knob (8 semitones up: 0 is 13 Hz), the envelope, the key, the velocity, the LFO */
-    cut = g->cut_sm + (8 << 8) + ((env * g->env_cut * 390) >> 15)
-        + ((int32_t)v->key - 60) * g->key_cut * 2 + ((((int32_t)v->vel - 64) * g->vel_cut) >> 1)
-        + ((lfo * g->lfo_cut * 97) >> 15) + ((lfo * g->wheel_q * 48) >> 15)
+    cut = g->cut_sm + (8 << 8) + (int32_t)(((int64_t)env * g->env_cut) >> 15)
+        + ((int32_t)v->key - 60) * g->key_cut + ((((int32_t)v->vel - 64) * g->vel_cut) >> 8)
+        + (int32_t)(((int64_t)lfo * g->lfo_cut) >> 15) + ((lfo * g->wheel_q * 48) >> 15)
         + ((PV_OFF_CUT[n] * age) >> 7) + ((v->wander * age) >> 7);
-    if (g->kind == F_LP24) rw_lad_set(&v->ladk, cut, g->fb, 1);
+    if (g->kind == FK_LADDER) rw_lad_set(&v->ladk, cut, g->fb, 1);
     else rw_sv_set(&v->svk, cut, g->damp);
-    if (g->eng == ENG_LEAD) lead_control(v, g, p1);
+    if (g->eng == EG_LEAD) lead_control(v, g, p1);
     /* the amplifier: envelope x velocity x tremolo x VOLUME */
     level = v->env_a.lvl >> 9;
-    level = (level * (32767 - ((((127 - (int32_t)v->vel) * (int32_t)pv[P_VEL_AMP]) >> 7) * 258))) >> 15;
+    level = (level * (32767 - (((127 - (int32_t)v->vel) * (int32_t)sp_in(pv, SP_VEL_LEVEL, 100) * 660) >> 8))) >> 15;   /* 100: the softest key is silent */
     level = (level * (32767 - (((32767 - lfo) * g->lfo_amp) >> 8))) >> 15;
     v->gain_from = v->gain_to;
     v->gain_to = (level * g->gain_q12) >> 12;
@@ -459,7 +468,7 @@ static void pv_render(pvoice_t *v, int32_t *out)
 {
     const part_t *g = &pt[v->track];
     uint32_t i, s1 = v->step[0], s2 = v->step[1], pw1 = v->pw[0], pw2 = v->pw[1], sh1 = g->shape[0], sh2 = g->shape[1];
-    uint32_t xmod = g->xmod, sync = g->sync, ladder = g->kind == F_LP24;
+    uint32_t xmod = g->xmod, sync = g->sync, ladder = g->kind == FK_LADDER;
     int32_t m1 = g->mix[0], m2 = g->mix[1], mn = g->mix_noise, push = g->push;
     int32_t wl = g->w_lo, wb = g->w_band, wh = g->w_hi;
     int32_t gain = v->gain_from, slope = v->gain_to - v->gain_from, left = v->left, right = v->right;
@@ -477,7 +486,7 @@ static void pv_render(pvoice_t *v, int32_t *out)
             b = rw_osc_run(&v->osc[1], s2, pw2, sh2);
         x = a * m1 + b * m2;
         if (mn) x += ((int32_t)rw_noise(&v->seed) - 32768) * mn;
-        x = rw_into_filter((((x >> 7) >> 3) * push) >> 9);
+        x = rw_into_filter((((x >> 10) >> 3) * push) >> 9);
         if (ladder)
             y = rw_lad_run(&v->ladk, &v->lad, x);
         else {
@@ -507,7 +516,7 @@ static uint32_t pv_run(int32_t (*bus_)[2u * HALF_FRAMES], uint32_t at)
         t = v->track % NPART;
         used |= 1u << t;
         pv_control(v, i);
-        if (pt[t].eng == ENG_LEAD) lead_render(v, bus_[t] + 2u * at);
+        if (pt[t].eng == EG_LEAD) lead_render(v, bus_[t] + 2u * at);
         else pv_render(v, bus_[t] + 2u * at);
     }
     return used;

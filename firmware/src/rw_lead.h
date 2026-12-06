@@ -34,9 +34,9 @@ static void lead_render(pvoice_t *v, int32_t *out)
     for (i = 0; i < RW_BLK; i++) {
         int32_t x, y;
         x = rw_osc_run(&v->osc[0], s1, pw1, sh1) * m1 + rw_osc_run(&v->osc[1], s2, pw2, sh2) * m2
-          + rw_osc_run(&v->osc[2], s3, pw1, sh3) * m3;   /* (+-98304 * 126 * 3: inside 32 bits) */
+          + rw_osc_run(&v->osc[2], s3, pw1, sh3) * m3;   /* (+-98304 * 1008 * 3: inside 32 bits) */
         if (mn) x += ((int32_t)rw_noise(&v->seed) - 32768) * mn;
-        x >>= 7;
+        x >>= 10;
         x += (loop * back * 3) >> 9;            /* up to 0.75 of the output back in */
         x = rw_lim(x, -200000, 200000);         /* (the product below stays in 32 bits at full DRIVE) */
         y = rw_knee(rw_lad_run(&v->ladk, &v->lad, rw_into_filter(((x >> 3) * push) >> 9)));
