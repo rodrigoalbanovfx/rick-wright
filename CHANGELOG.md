@@ -1,5 +1,21 @@
 # Changelog
 
+## Rick Wright 0.5.7 – 2026-12-05
+
+- **The prisms tell one story** (the play page's header and the browser's centre). Silence: the comet, as before. A
+  key: a pulse is born at the left edge and runs to the prism in a fifth of a second, and the line stays behind
+  it; when it hits the prism the rainbow grows out. Playing: line and rainbow stay, the rainbow by the level. Let
+  go: the rainbow fades (0.45 s), then the line draws back to the left and thins into the comet (0.75 s), which
+  goes on from there. A key during the way back: the pulse runs on from where the line is.
+- **A heart monitor in silence**: where the rainbow comes out, a faint green trace, mostly flat, with a small
+  P-QRS-T now and then (38 to 60 a minute, each a little different); a pen draws it left to right and the old
+  trace fades. It is gone the moment a key goes down and comes back when the comet does. Its strip: 72 x 13
+  (1.2 ms of SPI; the browser's 90 x 13, 1.6 ms), eight times a second, in silence only.
+- The browser: the sounds before and after on one line under the rule (before on the left, after on the right,
+  names without numbers); the prism has the freed rows around it.
+- VERA VOLUME 119 > 124 and COMF. NUMB 110 > 115 (+2.7 dB each on the A-weighted meter; peaks -3.9 dBFS). The
+  other 56 programs sound as 0.5.6's bit for bit.
+
 ## Rick Wright 0.5.6 – 2026-12-05
 
 - TIME and SAUCERFUL louder, by their owner's ear, over the bank's peak ceiling: TIME VOLUME 112 > 119 (+3.0 dB on

@@ -1166,7 +1166,7 @@ enum { BODY_CARDS, BODY_MIXER, BODY_BROWSER, BODY_SAVE };
 static void draw_main(void)
 {
     static uint32_t k_hdr, k_card[4], k_band, k_foot, k_body, mode = 0xFFu, t_last, ticks;
-    static uint32_t k_rule = 1, k_prism, pr_lvl, pr_t, t_curve, pr_ph, t_beam, t_fan;   /* (0.4) the rule as drawn (1: at rest), the prism's rays + 1, their level */
+    static uint32_t k_rule = 1, k_prism, pr_lvl, pr_t, t_curve, pr_ph, t_beam, t_fan, t_ecg;   /* (0.4) the rule as drawn (1: at rest), the prism's rays + 1, their level */
     static uint32_t m_t, m_last, m_avg, m_max, m_peak, m_miss, m_late, m_isr;   /* the meter, read four times a second */
     static const uint16_t FXC[3] = {RW_ORANGE, RW_BLUE, RW_VIOLET};
     uint32_t lay = layer && (layer_used || layer_lock || fm1_ms - layer_t >= 200u) ? layer : (uint32_t)L_NONE;   /* (a tap is not a layer yet) */
@@ -1266,28 +1266,55 @@ static void draw_main(void)
         while (keep < 6u && pk > PR_AT[keep] * 5u / 8u) keep++;   /* (4 dB of hysteresis: a level on a threshold does not flicker) */
         pr_lvl = l > pr_lvl ? l : keep < pr_lvl ? pr_lvl - 1u : pr_lvl;
     }
-    {   /* (0.5.4) the rays of the two prisms (the play page's header, the browser's centre). None in silence. At the
-         * first sound the comet is set three steps before the prism; when it arrives the rays are on, at the output's
-         * level, for as long as there is sound; then they fade in four steps and the comet goes on alone */
-        static uint32_t ray_on, ray_wait, ray_t;
-        uint32_t round = page == PG_BROWSER ? RW_BO_ROUND : RW_HP_ROUND, mid = page == PG_BROWSER ? RW_BO_MID : RW_HP_MID;
-        if (pr_lvl) {
-            if (!ray_on && !ray_wait) { ray_wait = 1; pr_ph = (mid - 18u) / 6u; }
-            if (!ray_on && pr_ph * 6u % round >= mid) { ray_on = 1; ray_wait = 0; }
-            if (ray_on) { rw_ray_lvl = (int32_t)pr_lvl; rw_ray_dim = 256; }
-        } else {
-            ray_wait = 0;
-            if (ray_on && fm1_ms - ray_t >= 100u) { ray_t = fm1_ms; rw_ray_dim = rw_ray_dim > 64u ? rw_ray_dim - 64u : 0u; if (!rw_ray_dim) ray_on = 0; }
+    {   /* (0.5.7) the two prisms' story (rw_ui.h): the comet in silence; a key: a pulse runs from the left edge to
+         * the prism in 170 ms (a fifth of a second with the frame) and leaves the line; when it hits, the rainbow, by the output's level; let go: the rainbow
+         * fades (450 ms), the line draws back and thins (750 ms), the comet goes on from there. "A key": one held on
+         * any track (or the pedal, or an arpeggio's); with the sequencer running, sound at the output */
+        static uint32_t st, st_t, q0, grow_t;
+        uint32_t on = nheld[0] + nheld[1] + nheld[2] + nheld[3] || (ctl_seq_run && pr_lvl >= 2u), el = fm1_ms - st_t;
+        uint32_t mid = page == PG_BROWSER ? RW_BO_MID : RW_HP_MID;
+        switch (st) {
+        case 0:                                 /* silence */
+            if (on) { st = 1; st_t = fm1_ms; q0 = 0; rw_line_q = 1; rw_line_floor = 256; rw_ecg_dim = 0; }
+            break;
+        case 1:                                 /* the pulse on its way */
+            rw_line_q = q0 + el * 256u / 170u;
+            rw_line_floor = rw_line_floor + 64u > 256u ? 256u : rw_line_floor + 64u;
+            if (rw_line_q >= 256u) { rw_line_q = 256; rw_line_floor = 256; st = 2; rw_ray_grow = 64; grow_t = fm1_ms; }
+            break;
+        case 2:                                 /* playing */
+            if (fm1_ms - grow_t >= 50u) {
+                grow_t = fm1_ms;
+                rw_ray_grow = rw_ray_grow + 64u > 256u ? 256u : rw_ray_grow + 64u;
+                rw_ray_dim = rw_ray_dim + 64u > 256u ? 256u : rw_ray_dim + 64u;
+            }
+            if (!on) { st = 3; st_t = fm1_ms - (256u - rw_ray_dim) * 450u / 256u; }
+            break;
+        case 3:                                 /* let go: the rainbow fades */
+            if (on) { st = 2; break; }
+            if (el >= 450u) { rw_ray_dim = 0; st = 4; st_t = fm1_ms; } else rw_ray_dim = 256u - el * 256u / 450u;
+            break;
+        default:                                /* the line draws back to a comet's length */
+            if (on) { st = 1; q0 = rw_line_q; st_t = fm1_ms; break; }
+            if (el >= 750u) { st = 0; pr_ph = (mid * 40u >> 8) / 6u; rw_line_q = 0; rw_line_floor = 256; rw_ray_dim = 256; }
+            else { rw_line_q = 256u - el * 216u / 750u; rw_line_floor = 256u - el * 256u / 750u; }
+            break;
         }
-        if (!ray_on) rw_ray_lvl = 0;
+        rw_ray_lvl = st == 2u || st == 3u ? (int32_t)(pr_lvl ? pr_lvl : 1u) : 0;
+        if (st == 1u || st == 4u) rw_ray_dim = st == 4u ? 0u : rw_ray_dim;
+        if (st) rw_ecg_dim = 0;
     }
     h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
-    i = (uint32_t)rw_ray_lvl * 8u + (rw_ray_lvl ? rw_ray_dim / 64u : 0u);   /* (0.5.4) what the rays show */
+    i = (uint32_t)rw_ray_lvl * 64u + (rw_ray_lvl ? rw_ray_dim / 52u * 8u + rw_ray_grow / 64u : 0u) + (rw_ecg_dim ? 4096u : 0u);   /* (0.5.7) what the rays' strip shows */
     if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER ? -2 : -1, pr_ph);   /* (0.5.5) the bank's word in the title's size */ k_rule = 1; k_prism = pr_on ? i + 1u : 0u; t_fan = fm1_ms; }
     else if (pr_on && (k_prism != i + 1u || (rw_ray_lvl && pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a change, or their flicker */
         k_prism = i + 1u; t_fan = fm1_ms; rw_prism_fan(title, tc, (int32_t)pr_lvl, pr_ph);
     }
-    else if (pr_on && fm1_ms - t_beam >= 50u) {   /* (0.5.4) the comet a step on (never in the pass that sent the rays) */
+    else if (pr_on && !rw_line_q && fm1_ms - t_ecg >= 120u) {   /* (0.5.7) silence: the heart monitor's pen three columns on */
+        t_ecg = fm1_ms; rw_ecg_step(RW_ECG_W); rw_ecg_dim = rw_ecg_dim + 32u > 256u ? 256u : rw_ecg_dim + 32u;
+        k_prism = i - (i & 4096u) + 4096u + 1u; rw_prism_ecg(title, tc, (int32_t)pr_lvl, pr_ph);
+    }
+    else if (pr_on && fm1_ms - t_beam >= 50u) {   /* (0.5.4) the comet a step on, (0.5.7) or the line (never in the pass that sent the rays) */
         t_beam = fm1_ms; pr_ph++; rw_prism_beam(title, tc, (int32_t)pr_lvl, pr_ph);
     }
 
@@ -1416,20 +1443,24 @@ static void draw_main(void)
         b.state = br_slot == br_keep_prog ? "LOADED" : "PREVIEW";
         nb = br_step(br_slot, -1);              /* the neighbours: the shown ones before and after */
         prog_get(nb, &q);
-        fmt_n3(b.prev, nb + 1u); scat(b.prev, " "); patch_name(b.prev + 4, q.v);
+        patch_name(b.prev, q.v);   /* (0.5.7) the names alone */
         nb = br_step(br_slot, 1);
         prog_get(nb, &q);
-        fmt_n3(b.next, nb + 1u); scat(b.next, " "); patch_name(b.next + 4, q.v);
+        patch_name(b.next, q.v);
         b.accent = RW_ENGINE_C[eng];
         b.pos = at; b.count = c;
-        h = (rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next)) | 1u;
+        h = (rw_hash(rw_hash(rw_hash(rw_hash(br_slot * 977u + eng + c * 131u, b.name), b.state), b.next), b.prev)) | 1u;
         b.plvl = (int32_t)pr_lvl; b.pph = pr_ph;
-        i = (uint32_t)rw_ray_lvl * 8u + (rw_ray_lvl ? rw_ray_dim / 64u : 0u);   /* (0.5.4) what the fan shows */
+        i = (uint32_t)rw_ray_lvl * 64u + (rw_ray_lvl ? rw_ray_dim / 52u * 8u + rw_ray_grow / 64u : 0u) + (rw_ecg_dim ? 4096u : 0u);   /* (0.5.7) what the fan's strip shows */
         if (h != k_body) { k_body = h; rw_browser(&b); k_prism = i + 1u; t_fan = fm1_ms; }
         else if (!sent && fm1_ms - t_fan >= 100u && (k_prism != i + 1u || (rw_ray_lvl && pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5.2) the fan: a change, its wave */
             k_prism = i + 1u; t_fan = fm1_ms; rw_bo_fan_strip((int32_t)pr_lvl, pr_ph);
         }
-        else if (!sent && fm1_ms - t_beam >= 50u) { t_beam = fm1_ms; pr_ph++; rw_bo_beam_strip((int32_t)pr_lvl, pr_ph); }   /* the comet */
+        else if (!sent && !rw_line_q && fm1_ms - t_ecg >= 120u) {   /* (0.5.7) silence: the heart monitor */
+            t_ecg = fm1_ms; rw_ecg_step(RW_BO_EW); rw_ecg_dim = rw_ecg_dim + 32u > 256u ? 256u : rw_ecg_dim + 32u;
+            k_prism = i - (i & 4096u) + 4096u + 1u; rw_bo_ecg_strip((int32_t)pr_lvl, pr_ph);
+        }
+        else if (!sent && fm1_ms - t_beam >= 50u) { t_beam = fm1_ms; pr_ph++; rw_bo_beam_strip((int32_t)pr_lvl, pr_ph); }   /* the comet, the line */
     } else {
         rw_save_t s;
         patch_t q;

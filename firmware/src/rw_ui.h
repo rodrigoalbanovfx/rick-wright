@@ -77,7 +77,9 @@ static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
  *               their ends flickering; they stay while there is sound. obervave.c draw_main sets the comet just
  *               before the prism at the first sound, so the rays are there within a fifth of a second
  *   after it    the rays shrink with the level and fade in four steps; the comet goes on alone
- * Two strips, both views of one scene (1.33 us of SPI a pixel):
+ * (0.5.7: the story below - rw_line_q - and the heart monitor's trace.)
+ * Three strips, all views of one scene (1.33 us of SPI a pixel):
+ *   the trace   72 x 13 at (167, 8): 936 pixels, 1.2 ms; eight times a second, in silence only
  *   the comet   153 x 3 at (0, 15), the title's rows and the prism's edge in it: 459 pixels, 0.6 ms; every 60 ms
  *   the rays    102 x 31 at (138, 0): 3,162 pixels, 4.2 ms; at a change of what they show (ten a second at most) and,
  *               while there is sound, every 200 ms for the flicker. Never sent in silence
@@ -89,8 +91,74 @@ static uint16_t rw_dim(uint16_t c, uint32_t q8)  /* a colour x q8 / 256 */
 #define RW_FAN_H 31
 #define RW_HP_ROUND 198u                        /* the comet's round in pixels, and where it dies */
 #define RW_HP_MID 152u
-static int32_t rw_ray_lvl;                      /* the rays now: 0 none, 1 .. 6 (obervave.c draw_main: the comet has arrived) */
+#define RW_ECG_X 167                            /* (0.5.7) the heart monitor's trace: 167 .. 238, rows 8 .. 20 */
+#define RW_ECG_W 72
+static int32_t rw_ray_lvl;                      /* the rays now: 0 none, 1 .. 6 (obervave.c draw_main: the pulse has arrived) */
 static uint32_t rw_ray_dim = 256;               /* and their brightness, Q8 (the fade after the sound) */
+/* (0.5.7) one story for both prisms, told by obervave.c draw_main:
+ *   silence   the comet as before; right of the prism, where the rainbow comes out, a heart monitor's trace
+ *   a key     a pulse is born at the left edge and runs to the prism in a fifth of a second; behind it the line
+ *             stays. When it hits, the rainbow grows out of the prism
+ *   playing   line and rainbow stay, the rainbow by the level
+ *   let go    the rainbow fades, then the line draws back towards the left and thins into the comet, which goes on
+ *   again     a key during the way back: the pulse runs on from where the line is */
+static uint32_t rw_line_q;                      /* 0: the comet; else the line from the left edge, its head at q/256 of the way to the prism */
+static uint32_t rw_line_floor = 256;            /* the line's brightness at its start, Q8 (256: solid; 0: a comet's tail) */
+static uint32_t rw_ray_grow = 256;              /* the rays' length as they come out, Q8 */
+/* the heart monitor: a pen moves left to right over n columns and comes round again; behind it the trace fades,
+ * just ahead of it the old trace is wiped. Mostly flat, a small P - QRS - T now and then (38 .. 60 a minute at
+ * 25 columns a second), its height a little different each time */
+#define RW_ECG_N 92u
+static int8_t rw_ecg_y[RW_ECG_N];
+static uint32_t rw_ecg_head, rw_ecg_dim, rw_ecg_seed = 0x1D872B41u, rw_ecg_wait = 9, rw_ecg_at = 255, rw_ecg_gain = 6;
+static void rw_ecg_step(uint32_t n)             /* the pen three columns on */
+{
+    static const int8_t BEAT[14] = {1, 2, 1, 0, 0, -1, 8, -3, 0, 0, 1, 2, 2, 1};   /* P; Q R S (in eighths of the height); T */
+    uint32_t k;
+    for (k = 0; k < 3u; k++) {
+        int32_t y = 0;
+        if (rw_ecg_at < 14u) {
+            y = BEAT[rw_ecg_at];
+            if (rw_ecg_at >= 5u && rw_ecg_at <= 7u) y = y * (int32_t)rw_ecg_gain / 8;
+            rw_ecg_at++;
+        } else if (!rw_ecg_wait--) {
+            rw_ecg_seed = rw_ecg_seed * 1664525u + 1013904223u;
+            rw_ecg_at = 0; rw_ecg_wait = 12u + (rw_ecg_seed >> 16) % 15u; rw_ecg_gain = 5u + (rw_ecg_seed >> 24) % 4u;
+        }
+        rw_ecg_head %= n;
+        rw_ecg_y[rw_ecg_head] = (int8_t)y;
+        rw_ecg_head = (rw_ecg_head + 1u) % n;
+    }
+}
+static void rw_ecg(int32_t ox, int32_t x0, int32_t y, uint32_t n)
+{
+    uint32_t c;
+    if (!rw_ecg_dim) return;
+    for (c = 0; c < n; c++) {
+        uint32_t age = (rw_ecg_head % n + n - 1u - c) % n, b;
+        int32_t v = rw_ecg_y[c], w = rw_ecg_y[(c + n - 1u) % n], a;
+        if (age + 9u > n) continue;             /* the wiped stretch ahead of the pen */
+        b = (104u - age * 80u / n) * rw_ecg_dim >> 8;
+        if (!age) b = 150u * rw_ecg_dim >> 8;   /* the pen's point */
+        if (age + 10u > n || !c) w = v;
+        for (a = v < w ? v : w; a <= (v < w ? w : v); a++)   /* (joined to the column before: a line, not dots) */
+            if (a == v || (a != w)) cv_pset(x0 + (int32_t)c - ox, y - a, rw_dim(RW_GREEN, b));
+    }
+}
+/* the light on its row: the comet in silence, or the line with the pulse at its head */
+static void rw_comet(int32_t ox, int32_t y, int32_t head, int32_t end, int32_t level);
+static void rw_beam(int32_t ox, int32_t y, int32_t end, int32_t level, uint32_t ph, uint32_t round)
+{
+    int32_t x, head = end * (int32_t)rw_line_q >> 8;
+    if (!rw_line_q) { rw_comet(ox, y, (int32_t)(ph * 6u % round), end, level); return; }
+    for (x = 0; x <= head; x++) {
+        uint32_t b = rw_line_floor + (256u - rw_line_floor) * (uint32_t)x / (uint32_t)(head ? head : 1);
+        cv_pset(x - ox, y, rw_dim(RW_CREAM, x + 6 > head ? b : b * 168u >> 8));   /* the pulse: the last six, full */
+    }
+    if (level > 2 || rw_line_q < 256u)          /* the pulse on its way, or loud: a halo */
+        for (x = head - 4; x <= head; x++)
+            if (x >= 0) { cv_pset(x - ox, y - 1, rw_dim(RW_CREAM, 70)); cv_pset(x - ox, y + 1, rw_dim(RW_CREAM, 70)); }
+}
 /* text at three quarters of a font's size: every 3 x 3 pixels are the mean of the 4 x 4 they cover. Returns the end x */
 static int32_t rw_text34(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
 {
@@ -136,15 +204,16 @@ static void rw_comet(int32_t ox, int32_t y, int32_t head, int32_t end, int32_t l
 static void rw_hp_scene(int32_t ox, const char *title, uint16_t tc, int32_t level, uint32_t ph)
 {
     int32_t i;
-    uint16_t c = level ? RW_CREAM : RW_MUTED;
-    rw_comet(ox, RW_BEAM_Y, (int32_t)(ph * 6u % RW_HP_ROUND), (int32_t)RW_HP_MID, level);
+    uint16_t c = level || rw_line_q ? RW_CREAM : RW_MUTED;
+    rw_beam(ox, RW_BEAM_Y, (int32_t)RW_HP_MID, level, ph, RW_HP_ROUND);
     if (!ox) rw_text34(12, 5, &FONT_L, title, tc);
+    rw_ecg(ox, RW_ECG_X, RW_BEAM_Y, RW_ECG_W);
     cv_line(152 - ox, 2, 139 - ox, 27, c);
     cv_line(139 - ox, 27, 165 - ox, 27, c);
     cv_line(165 - ox, 27, 152 - ox, 2, c);
     for (i = 0; i < 6 && rw_ray_lvl; i++) {
         uint32_t r = (ph * 2654435761u + (uint32_t)i * 40503u) * 2246822519u >> 16;   /* this step's flicker */
-        int32_t len = 16 + rw_ray_lvl * 10 + (int32_t)(r % 5u) - 2;
+        int32_t len = ((16 + rw_ray_lvl * 10 + (int32_t)(r % 5u) - 2) * (int32_t)rw_ray_grow) >> 8;
         uint16_t rc = rw_dim(rw_dim(RW_SPECTRUM[i], 196u + (r >> 4) % 61u), rw_ray_dim);
         int32_t y1 = RW_BEAM_Y + len / 16 + ((2 * i - 5) * len) / 52;
         cv_line(160 - ox, RW_BEAM_Y + (i > 2), 160 + len - ox, y1, rc);
@@ -158,6 +227,14 @@ static void rw_prism_beam(const char *title, uint16_t tc, int32_t level, uint32_
     rw_hp_scene(0, title, tc, level, ph);
     cv_oy = 0;
     cv_blit(0, RW_BEAM_Y - 1);
+}
+static void rw_prism_ecg(const char *title, uint16_t tc, int32_t level, uint32_t ph)   /* (0.5.7) the trace alone: 72 x 13 */
+{
+    cv_begin(RW_ECG_W, 13, C_BLACK);
+    cv_oy = -(RW_BEAM_Y - 8);
+    rw_hp_scene(RW_ECG_X, title, tc, level, ph);
+    cv_oy = 0;
+    cv_blit(RW_ECG_X, RW_BEAM_Y - 8);
 }
 static void rw_prism_fan(const char *title, uint16_t tc, int32_t level, uint32_t ph)
 {
@@ -294,31 +371,35 @@ typedef struct {
 /* (0.5.2) The browser's page, as drawn on the unit's own screen by its user:
  *   52..89    the number (FONT_L) and, on one line beside it, the engine and PREVIEW / LOADED
  *   90..122   the sound's name (FONT_L)
- *   120..166  the page's ornament (0.5.5: four rows higher, clear of the rule): a prism in the middle and, when something sounds, the spectrum fanned out to the
+ *   131..175  the page's ornament (0.5.7: air above and below it): a prism in the middle and, when something sounds, the spectrum fanned out to the
  *             rail - filled bands that fade towards their end
- *   172..210  the rule in the engine's colour, the two neighbours
+ *   190..211  the rule in the engine's colour; under it one line (0.5.7): the sound before on the left, the sound
+ *             after on the right, their names alone
  *   220..239  the hints on one line (FONT_S at three quarters)
  * (0.5.4) The ornament behaves as the header's: no beam line, a comet from the left edge that dies at the prism's
  * middle (112), a round of 25 steps (1.5 s); nothing leaves the prism in silence; with sound the fan comes out when
  * the comet arrives, its length by the level, a wave of light running out along it; after the sound it shrinks and
  * fades. Two strips, views of one scene:
- *   the comet  113 x 3 at (0, 143): 339 pixels, 0.5 ms of SPI; every 60 ms
- *   the fan    132 x 45 at (96, 122): 5,940 pixels, 7.9 ms; at a change of what it shows or, while there is sound,
+ *   the comet  113 x 3 at (0, 152): 339 pixels, 0.5 ms of SPI; every 60 ms
+ *   the fan    132 x 45 at (96, 131): 5,940 pixels, 7.9 ms; at a change of what it shows or, while there is sound,
  *              for the wave - never more often than every 100 ms, never in a pass that sent anything else, never
  *              in silence
  * All of it from the main loop (obervave.c draw_main). */
-#define RW_BO_Y 144                             /* the comet's row */
+#define RW_BO_Y 153                             /* the comet's row */
 #define RW_BO_FX 96                             /* the fan's strip */
-#define RW_BO_FY 122
+#define RW_BO_FY 131
 #define RW_BO_FW 132
 #define RW_BO_FH 45
 #define RW_BO_ROUND 150u
 #define RW_BO_MID 112u
+#define RW_BO_EX 138                            /* (0.5.7) the trace: 138 .. 227, rows 145 .. 157 */
+#define RW_BO_EW 90
 static void rw_bo_scene(int32_t ox, int32_t level, uint32_t ph)
 {
-    int32_t i, dd, len = rw_ray_lvl ? 22 + rw_ray_lvl * 13 : 0;   /* 35 .. 100 pixels */
-    uint16_t c = level ? RW_CREAM : RW_MUTED;
-    rw_comet(ox, RW_BO_Y, (int32_t)(ph * 6u % RW_BO_ROUND), (int32_t)RW_BO_MID, level);
+    int32_t i, dd, len = rw_ray_lvl ? ((22 + rw_ray_lvl * 13) * (int32_t)rw_ray_grow) >> 8 : 0;   /* 35 .. 100 pixels */
+    uint16_t c = level || rw_line_q ? RW_CREAM : RW_MUTED;
+    rw_beam(ox, RW_BO_Y, (int32_t)RW_BO_MID, level, ph, RW_BO_ROUND);
+    rw_ecg(ox, RW_BO_EX, RW_BO_Y, RW_BO_EW);
     for (i = 0; i < 6 && len; i++)              /* inside the glass the light opens already */
         cv_line(113 - ox, RW_BO_Y, 123 - ox, RW_BO_Y - 2 + i, rw_dim(RW_SPECTRUM[i], 120u * rw_ray_dim >> 8));
     cv_line(112 - ox, RW_BO_Y - 21, 89 - ox, RW_BO_Y + 19, c);
@@ -344,6 +425,14 @@ static void rw_bo_beam_strip(int32_t level, uint32_t ph)
     cv_oy = 0;
     cv_blit(0, RW_BO_Y - 1);
 }
+static void rw_bo_ecg_strip(int32_t level, uint32_t ph)   /* (0.5.7) the trace alone: 90 x 13, 1,170 pixels, 1.6 ms */
+{
+    cv_begin(RW_BO_EW, 13, C_BLACK);
+    cv_oy = -(RW_BO_Y - 8);
+    rw_bo_scene(RW_BO_EX, level, ph);
+    cv_oy = 0;
+    cv_blit(RW_BO_EX, RW_BO_Y - 8);
+}
 static void rw_bo_fan_strip(int32_t level, uint32_t ph)
 {
     cv_begin(RW_BO_FW, RW_BO_FH, C_BLACK);
@@ -365,9 +454,13 @@ static void rw_browser_scene(const rw_browser_t *b)
     cv_text((int32_t)n, 66, &FONT_S, l + slen(b->engine), RW_MUTED);
     cv_text(12, 90, &FONT_L, b->name, RW_CREAM);
     rw_bo_scene(0, b->plvl, b->pph);
-    cv_line(12, 172, 227, 172, b->accent);
-    cv_text(12, 177, &FONT_S, b->prev, RW_MUTED);
-    cv_text(12, 195, &FONT_S, b->next, RW_MUTED);
+    cv_line(12, 190, 227, 190, b->accent);
+    for (i = 0; i < 12u && b->prev[i]; i++) l[i] = b->prev[i];   /* a half each, twelve characters at most */
+    l[i] = 0;
+    cv_text(12, 195, &FONT_S, l, RW_MUTED);
+    for (i = 0; i < 12u && b->next[i]; i++) l[i] = b->next[i];
+    l[i] = 0;
+    cv_text(228 - text_w(&FONT_S, l), 195, &FONT_S, l, RW_MUTED);
     cv_line(231, 58, 231, 210, RW_RULE);
     cv_rect(230, 58 + (int32_t)(b->count > 1u ? b->pos * 141u / (b->count - 1u) : 0u), 3, 12, b->accent);
 }

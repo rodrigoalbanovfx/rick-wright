@@ -58,7 +58,7 @@ static const uint8_t PF_WELCOME[] = {LEAD(110, 50, 20),
     P_VINTAGE, 30, P_SPREAD, 0, P_VOLUME, 100, X};
 /* 6 COMF. NUMB (STRINGS): the orchestra - both registers full, darker, a slower bow, a long tail */
 static const uint8_t PF_COMF_NUMB[] = {STRINGS(120, 100, 127),
-    P_CUTOFF, 74, P_AA, 76, P_AR, 88, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 110, X};
+    P_CUTOFF, 74, P_AA, 76, P_AR, 88, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 115, X};
 /* 7 TIME (poly): an electric piano - a square fundamental under a closed 24 dB filter, a thin tine two octaves up;
  * harder is brighter and louder; tremolo across the stereo */
 static const uint8_t PF_TIME[] = {P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 116, P_O2_WAVE, W_PLS, P_O2_PW, 12, P_O2_SEMI, 48,
@@ -233,7 +233,7 @@ static const uint8_t PF_MOTHER[] = {P_O1_WAVE, W_PLS, P_O1_PW, 40, P_O1_LVL, 110
     P_LFO_SHAPE, L_TRI, P_LFO_RATE, 90, P_LFO_PHASE, LP_FREE, P_LFO_AMP, 10, P_VINTAGE, 20, P_SPREAD, 50, P_VOLUME, 102, X};
 /* 40 VERA (STRINGS): a pad - a second to arrive, longer to leave, soft */
 static const uint8_t PF_VERA[] = {STRINGS(104, 70, 127),
-    P_CUTOFF, 68, P_AA, 90, P_AR, 100, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 119, X};
+    P_CUTOFF, 68, P_AA, 90, P_AR, 100, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 124, X};
 /* 41 SIGNS LIFE (poly): the slow sweep - two saws, the resonant filter opening over seconds and closing again */
 static const uint8_t PF_SIGNS_LIFE[] = {P_O1_WAVE, W_SAW, P_O1_LVL, 106, P_O2_WAVE, W_SAW, P_O2_LVL, 100, P_O2_FINE, 75,
     P_FTYPE, F_LP24, P_CUTOFF, 32, P_RESO, 24, P_FENV_AMT, 124, P_KEYTRK, 50, P_FA, 108, P_FD, 104, P_FS, 60, P_FR, 100,
