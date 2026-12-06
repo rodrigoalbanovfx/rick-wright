@@ -320,24 +320,28 @@ static void rw_header(const char *title, uint16_t tc, const char *sub, const cha
     cv_blit(0, 0);
 }
 
+#define RW_CARD_H 50                            /* (0.13: 68 before; the band below them is 68 rows now, 32 before) */
+#define RW_BAND_Y (52 + 2 * RW_CARD_H)
 /* card i (0..3): left / right, upper / lower. The rule between the columns belongs to the right-hand cards */
 static void rw_card(uint32_t i, const knob_view_t *k, uint16_t accent)
 {
-    int32_t r = (int32_t)(i / 2u);
-    cv_begin(120, 68, C_BLACK);
-    if (i & 1u) cv_rect(0, r ? 0 : 5, 1, r ? 67 : 63, RW_RULE);   /* (the screen's rows 57..186) */
+    int32_t r = (int32_t)(i / 2u), uw = k->unit[0] ? (int32_t)text_w(&FONT_S, k->unit) + 4 : 0;
+    cv_begin(120, RW_CARD_H, C_BLACK);
+    if (i & 1u) cv_rect(0, r ? 0 : 5, 1, r ? RW_CARD_H - 1 : RW_CARD_H - 5, RW_RULE);   /* (the screen's rows 57..150) */
     if (k->present) {
         char lab[16];
         uint32_t n = 0, j;
+        int32_t x;
         if (!k->plain) { lab[n++] = (char)('1' + i); lab[n++] = ' '; }
         for (j = 0; k->label[j] && n < sizeof lab - 1u; j++) lab[n++] = k->label[j];
         lab[n] = 0;
         cv_text(12, 2, &FONT_S, lab, RW_MUTED);
-        if (k->plain != 2 && text_w(&FONT_L, k->value) <= 104) cv_text(12, 17, &FONT_L, k->value, RW_CREAM);
-        else cv_text(12, 24, &FONT_S, k->value, RW_CREAM);
-        cv_text(12, 50, &FONT_S, k->unit, accent);
+        /* (0.13) the unit at the right of the number, on its baseline: the cards are lower, the band taller */
+        if (k->plain != 2 && (int32_t)text_w(&FONT_L, k->value) + uw <= 104) { cv_text(12, 17, &FONT_L, k->value, RW_CREAM); x = 12 + (int32_t)text_w(&FONT_L, k->value) + 4; }
+        else { cv_text(12, 24, &FONT_S, k->value, RW_CREAM); x = 12 + (int32_t)text_w(&FONT_S, k->value) + 4; }
+        if (k->unit[0]) cv_text(x, 31, &FONT_S, k->unit, accent);
     }
-    cv_blit((i & 1u) * 120u, 52u + (uint32_t)r * 68u);
+    cv_blit((i & 1u) * 120u, 52u + (uint32_t)r * RW_CARD_H);
 }
 
 /* the band as text: one line where the design has its line (row 199), or two centred lines (a layer's hints) */

@@ -20,6 +20,8 @@
   knob. Every knob of the 16 sets has its picture: the filter, the filter and amp envelopes, DRIVE's curve,
   GLIDE, the LFO at its depth, the ensemble (with its speed), DETUNE's beat, STRINGS' BRIGHT shelf, the echo,
   chorus and reverb with the three mixes, and the DRUMS' struck drum.
+- **The play page's cards are lower**: each value's unit (HZ, MS, %, DB) stands at the right of the number instead of
+  under it, and the band below the cards is 68 rows tall instead of 32.
 - No stored value changes its meaning: a note's layer rides in bits of its start and length that a loop never
   reaches (13 bits of ticks), so the stored loops are those of 0.12.1, each one layer, and the backup page reads
   them unchanged. Package identity FM-1_4313. The 58 programs render sample for sample as in 0.12.1; the update
