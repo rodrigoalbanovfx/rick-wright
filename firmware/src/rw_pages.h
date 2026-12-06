@@ -81,6 +81,7 @@ static const uint16_t TRK_C[NTRK] = {RW_GREEN, RW_BLUE, RW_YELLOW, RW_ORANGE};
 /* ---- what the panel is on */
 static uint32_t page = PG_PERFORM, ui_fresh = 1;
 static uint32_t ui_knob_t, ui_knob_k;           /* the knob turned last, and when (| 1; 0: long ago) */
+static uint32_t ui_big_t, ui_big_k;             /* (0.13) the play page's: its picture stays 1.5 s */
 static const char *toast;
 static uint32_t toast_t;
 static void say(const char *s) { toast = s; toast_t = fm1_ms; }
@@ -197,6 +198,7 @@ static void rd_turn(uint32_t pg, uint32_t i, int32_t e)
     last[i & 3u] = fm1_ms;
     if (p == G_NONE) return;
     ui_knob_k = i; ui_knob_t = fm1_ms | 1u;
+    if (pg == PG_PERFORM) { ui_big_k = i; ui_big_t = fm1_ms | 1u; }
     if (p >= 0) {
         const uint8_t *sv = cur()->v;
         if (p >= SP_E1 && p <= SP_E3 && sp_engine(sv) == EG_POLY) return;
@@ -342,6 +344,11 @@ static void curves_of(rw_curves_t *q)
     q->pv = q->fx = cur()->v; q->eng = sp_engine(cur()->v);
     q->quarter_ms = ctl_ext_quarter ? ctl_ext_quarter * 1000u / FS : 60000u / (set.tempo ? set.tempo : 120u);
     q->dv_type = set.dv_type; q->dv_amt = set.dv_amt; q->drum = dr_ui_last[TRK];
+    {                                           /* (0.13) the play page's picture: the knob turned in the last 1.5 s, else the set's first */
+        const perf_t *ps = PERF[q->eng][perf_set[TRK] % NPERF];
+        if (ui_big_t && (fm1_ms | 1u) - ui_big_t >= 1500u) ui_big_t = 0;
+        q->big = ps[ui_big_t ? ui_big_k & 3u : 0u].p;
+    }
 }
 static void head_tag(char *tag)                 /* A 007* */
 {

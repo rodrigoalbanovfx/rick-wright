@@ -32,7 +32,8 @@ typedef struct {
     uint8_t loop_mute;
     uint8_t fq[4];                              /* (0.11) the tempo a FREE loop gave: its quarter in frames, Q8, low byte
                                                  * first; 0: `tempo` as it reads. `tempo` is then its nearest BPM */
-    uint8_t spare[3];
+    uint8_t v013;                               /* (0.13) 0x13: its defaults were taken (a new loop's LENGTH is FREE) */
+    uint8_t spare[2];
 } set_t;
 static set_t set;
 static uint32_t set_fq(void) { return (uint32_t)set.fq[0] | (uint32_t)set.fq[1] << 8 | (uint32_t)set.fq[2] << 16 | (uint32_t)set.fq[3] << 24; }
@@ -58,7 +59,7 @@ static void set_start(void)
         set.send[t][SEND_CHORUS] = set.send[t][SEND_ECHO] = set.send[t][SEND_ROOM] = 100;
     }
     set.dv_amt = 60; set.dv_tone = 90; set.dv_mix = 127; set.m_vol = 100; set.m_dj = 64;
-    set.new_bars = 4; set.count_in = 1; set.grid = GRID_16; set.quant = 0;
+    set.new_bars = 0; set.count_in = 1; set.grid = GRID_16; set.quant = 0; set.v013 = 0x13u;
 }
 
 /* ---- the programs */
@@ -316,7 +317,8 @@ static int store_boot(void)
         }
     }
     if (set.trk >= NTRK) set.trk = 0;
-    if (set.new_bars > LOOP_BARS) set.new_bars = 4;
+    if (set.new_bars > LOOP_BARS) set.new_bars = 0;
+    if (set.v013 != 0x13u) { set.v013 = 0x13u; set.new_bars = 0; st_dirty |= ST_SET; }   /* (0.13: FREE, once) */
     {                                           /* a FREE tempo that is not `tempo`'s (an older firmware changed it), or no tempo at all */
         uint32_t f = set_fq();
         if (f && (f < 60u * FS * 256u / 240u || f > 60u * FS * 256u / 40u || (free_bpm10(f) + 5u) / 10u != set.tempo)) set_fq_put(0);

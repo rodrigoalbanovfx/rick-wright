@@ -11,7 +11,8 @@
  * (0.11) LOOP SET's LENGTH begins with FREE (rw_seq.h, rw_free.h): REC arms, the first note starts the loop, REC
  * ends it and the tempo is what the loop turned out to be; PLAY instead of a note starts the transport at the
  * tempo there is, and the pass is then FREE as every later one (whole bars at REC). */
-enum { SV_PHRASE, SV_OVER, SV_SET, SV_FEEL, SV_TOOLS, SV_CLEAR, SV_FIX1, SV_FIX2, SV_LIB, SV_PICK, SV_TEMPO, SV_MUTE, SV_ARM };
+enum { SV_PHRASE, SV_OVER, SV_SET, SV_FEEL, SV_TOOLS, SV_CLEAR, SV_FIX1, SV_FIX2, SV_LIB, SV_PICK, SV_TEMPO, SV_MUTE, SV_ARM, SV_LAYERS, SV_LDEL };
+enum { TOOL_UNDO, TOOL_LAYERS, TOOL_CLEAR, TOOL_FIX, TOOL_LIB, NTOOL };
 static uint32_t sv = SV_PHRASE, sv_main = SV_PHRASE;
 static uint32_t tool_at, fix_at, lib_n, lib_act, lib_ask, pick_trk, pick_n, sv_edit_t, sv_full_t;
 static uint8_t q_no[NTRK], loop_edited[NTRK];   /* the library entry a queued loop is (+ 1); the loop differs from the library's */
@@ -28,6 +29,72 @@ static uint32_t free_first(void)
     return 1;
 }
 static void loop_changed(uint32_t t) { loop_edited[t] = 1; store_mark(ST_LOOP0 << t); }
+
+/* ---- (0.13) LAYERS from the keys: HOME + OP2 mutes the selected layer, HOME + OP3 solos it */
+static char lay_msg[28];
+static void lay_text(const char *a, uint32_t y, const char *b)
+{
+    lay_msg[0] = 0; scat(lay_msg, a); fmt_u(lay_msg + slen(lay_msg), y + 1u); scat(lay_msg, b);
+    say(lay_msg);
+}
+static void lay_toggle(uint32_t t, uint32_t solo)
+{
+    uint32_t n = loop_layers(lp_now[t]), y = lay_sel[t], bit;
+    if (!n) { say("NO LAYERS YET"); return; }
+    if (y >= n) y = lay_sel[t] = (uint8_t)(n - 1u);
+    bit = 1u << y;
+    if (solo) { lay_solo[t] ^= (uint16_t)bit; lay_text("LAYER ", y, lay_solo[t] & bit ? " SOLO" : " SOLO OFF"); }
+    else { lay_mute[t] ^= (uint16_t)bit; lay_text("LAYER ", y, lay_mute[t] & bit ? " MUTED" : " ON"); }
+    lay_apply(t);
+}
+
+/* ---- (0.13) held: REC for 1 s takes the last pass back; PLAY and REC together for 1.5 s clear every loop and
+ * the tempo. A press acts at once as it always did; the hold then undoes what the press began (an arm, a pass) */
+static uint32_t hold_rec_t, hold_both_t, hold_both_done, hold_discard, hold_drop;
+static void rec_pressed(void) { hold_rec_t = fm1_ms | 1u; }
+static void rec_held(void)
+{
+    fm1_irq_off();
+    if (sq_rec == RS_ARMED && sq_free != FR_TAKE) { sq_free = FR_OFF; sq_rec = RS_OFF; sq_rec_fit = 0; }
+    else if (sq_rec == RS_WRITING && sq_free == FR_OFF) { hold_discard = 1; sq_rec_end = 1; }   /* (a pass that began while held: not kept) */
+    fm1_irq_on();
+    if (sv == SV_ARM) sv = sv_main;
+    hold_drop = 1u + TRK;                       /* the last pass goes as soon as nothing is being written (loops_poll) */
+}
+static void clear_all(void)
+{
+    uint32_t t, k;
+    fm1_irq_off();
+    for (k = 0; k < 128u; k++) take_open[k] = 0;
+    take_n = 0; sq_rec = RS_OFF; sq_free = FR_OFF; sq_rec_end = 0; sq_rec_fit = 0; sq_queue = 0; sq_start = 0;
+    ui_sq_done = 0; ui_fr_done = 0; ui_sq_full = 0;
+    fm1_irq_on();
+    sq_stop = 1;
+    hold_discard = hold_drop = 0; sq_free_q8 = 0;
+    for (t = 0; t < NTRK; t++) {
+        q_no[t] = 0;
+        if (lp_now[t]->n) { seq_clear(t); loop_changed(t); } else lay_reset(t);
+    }
+    set_fq_put(0); set.tempo = 120; set_changed();
+    if (sv != SV_PHRASE && sv != SV_OVER) sv = sv_main;
+    say("ALL LOOPS CLEARED");
+}
+static void holds_poll(void)
+{
+    uint32_t bt = fm1_in.buttons, play = bt >> BTN_PLAY & 1u, rec = bt >> BTN_REC & 1u, now = fm1_ms | 1u;
+    if (play && rec) {
+        hold_rec_t = 0;
+        if (!hold_both_done) {
+            if (!hold_both_t) hold_both_t = now;
+            else if (now - hold_both_t >= 1500u) { hold_both_t = 0; hold_both_done = 1; clear_all(); }
+        }
+        return;
+    }
+    hold_both_t = 0;
+    if (!play && !rec) hold_both_done = 0;
+    if (!rec || hold_both_done) { hold_rec_t = 0; return; }
+    if (hold_rec_t && now - hold_rec_t >= 1000u) { hold_rec_t = 0; rec_held(); }
+}
 
 /* ---- the transport */
 static void tr_play(void)
@@ -72,6 +139,7 @@ static void loops_poll(void)
 {
     uint32_t t, tk;
     ctl_click = set.click == CLICK_ON || (set.click == CLICK_REC && sq_rec != RS_OFF && sq_free == FR_OFF);
+    holds_poll();
     if (ui_fr_done) {                           /* (0.11) a first FREE loop ended: the interrupt made the loop and its tempo */
         uint32_t why = ui_fr_done - 1u;
         ui_fr_done = 0;
@@ -79,7 +147,7 @@ static void loops_poll(void)
         if (why == FREE_OK) {
             uint32_t q8 = sq_free_q8, bpm = (free_bpm10(q8) + 5u) / 10u, bars = ui_fr_bars;
             loop_copy(lp_undo[t], lp_spare[t]); lp_undo_ok[t] = 1;   /* (the spare: what the track had, nothing) */
-            loop_changed(t);
+            loop_changed(t); lay_reset(t);
             set_fq_put(q8); set.tempo = (uint8_t)clampi((int32_t)bpm, 40, 240);
             set_changed();                      /* the engine now has the tempo from the settings: the same number */
             sq_free_q8 = 0;
@@ -91,7 +159,10 @@ static void loops_poll(void)
     if (ui_sq_done) {                           /* a pass ended: its notes into the loop */
         ui_sq_done = 0;
         t = sq_rec_trk % NTRK;
-        if (seq_commit(t, sq_rec_len / BAR_TICKS, GRID_TICKS[set.grid % NGRID], set.quant)) loop_changed(t);
+        if (hold_discard) { hold_discard = 0; take_n = 0; }
+        else if (seq_commit(t, sq_rec_len / BAR_TICKS, GRID_TICKS[set.grid % NGRID], set.quant)) {
+            loop_changed(t); lay_sel[t] = (uint8_t)(loop_layers(lp_now[t]) - 1u);   /* (0.13) the new layer is the selected one */
+        }
         if (ui_sq_full) { ui_sq_full = 0; sv_full_t = fm1_ms | 1u; }
     }
     if (!sq_run && !sq_start && sq_queue)       /* stopped before the bar line came: the queued loops are taken now */
@@ -103,10 +174,21 @@ static void loops_poll(void)
     for (t = 0; t < NTRK; t++)
         if (tk >> t & 1u) {                     /* a queued loop began: the one before it is the undo */
             loop_copy(lp_undo[t], lp_spare[t]); lp_undo_ok[t] = 1;
+            lay_reset(t);
             if (q_no[t]) { set.loop_no[t] = (uint8_t)(q_no[t] - 1u); q_no[t] = 0; }
             loop_edited[t] = 0;
             store_mark(ST_SET | (ST_LOOP0 << t));
         }
+    if (hold_drop && !ui_sq_done && !ui_fr_done) {   /* (0.13) REC held: the last pass, once nothing is being written */
+        t = (hold_drop - 1u) % NTRK;
+        if (sq_queue >> t & 1u) { hold_drop = 0; say("A LOOP IS QUEUED"); }
+        else if (!seq_busy(t)) {
+            uint32_t n = loop_layers(lp_now[t]);
+            hold_drop = 0;
+            if (!n) say("NOTHING TO UNDO");
+            else { seq_layer_delete(t, n - 1u); loop_changed(t); lay_text("PASS ", n - 1u, " TAKEN BACK"); }
+        }
+    }
     if (sv_full_t && (fm1_ms | 1u) - sv_full_t > 2500u) sv_full_t = 0;
     if (page == PG_SEQ && sv_edit_t && (fm1_in.buttons >> BTN_EDIT & 1u) && (fm1_ms | 1u) - sv_edit_t >= 600u) {   /* EDIT held */
         sv_edit_t = 0; sv = SV_TOOLS; tool_at = 0;
@@ -127,8 +209,8 @@ static void fix_change(uint32_t which, int32_t e)
     if (seq_busy(t) || fix_at >= lp_now[t]->n) return;
     ev = lp_now[t]->ev[fix_at];
     if (which == 0u) ev.note = (uint8_t)clampi((int32_t)ev.note + e, 0, 127);
-    else if (which == 1u) ev.at = (uint16_t)(((int32_t)ev.at + e * (int32_t)(TPQ / 8u) + len * 4) % len);
-    else if (which == 2u) ev.len = (uint16_t)clampi((int32_t)ev.len + e * (int32_t)(TPQ / 8u), (int32_t)(TPQ / 8u), len);
+    else if (which == 1u) ev_put(&ev, (uint32_t)(((int32_t)ev_at(&ev) + e * (int32_t)(TPQ / 8u) + len * 4) % len), ev_len(&ev), ev_layer(&ev));
+    else if (which == 2u) ev_put(&ev, ev_at(&ev), (uint32_t)clampi((int32_t)ev_len(&ev) + e * (int32_t)(TPQ / 8u), (int32_t)(TPQ / 8u), len), ev_layer(&ev));
     else ev.vel = (uint8_t)clampi((int32_t)ev.vel + e * 4, 1, 127);
     fix_at = seq_edit(t, fix_at, &ev, 0);
     loop_changed(t);
@@ -157,7 +239,11 @@ static void loops_button(uint32_t b, uint32_t rel)
 {
     uint32_t t = TRK, main = sv == SV_PHRASE || sv == SV_OVER;
     if (b >> BTN_SEQ & 1u) { if (main) sv = sv_main = sv == SV_PHRASE ? SV_OVER : SV_PHRASE; else sv = sv_main; }
-    if (b >> BTN_HOME & 1u) { if (main) page = PG_PERFORM; else sv = sv == SV_FIX1 || sv == SV_FIX2 || sv == SV_CLEAR || (sv == SV_LIB && tool_at == 3u) ? SV_TOOLS : sv_main; lib_ask = 0; }
+    if (b >> BTN_HOME & 1u) {
+        if (main) page = PG_PERFORM;
+        else sv = sv == SV_LDEL ? SV_LAYERS : sv == SV_FIX1 || sv == SV_FIX2 || sv == SV_CLEAR || sv == SV_LAYERS || (sv == SV_LIB && tool_at == TOOL_LIB) ? SV_TOOLS : sv_main;
+        lib_ask = 0;
+    }
     if (b >> BTN_GLO & 1u) sv = sv == SV_TEMPO ? sv_main : SV_TEMPO;
     if (b >> BTN_EDIT & 1u) {
         if (sv == SV_FIX1 || sv == SV_FIX2) sv = sv == SV_FIX1 ? SV_FIX2 : SV_FIX1;
@@ -182,15 +268,28 @@ static void loops_button(uint32_t b, uint32_t rel)
             else { lib_load(pick_n, pick_trk); q_no[pick_trk] = (uint8_t)(pick_n + 1u); seq_queue(pick_trk); if (!sq_run) sv = sv_main; }
             break;
         case SV_TOOLS:
-            if (tool_at == 0u) say(!seq_undo(t) ? "NOTHING TO UNDO" : lp_undo_ok[t] == 2u ? "UNDONE  SEL: REDO" : "REDONE");
-            else if (tool_at == 1u) sv = SV_CLEAR;
-            else if (tool_at == 2u) {
+            if (tool_at == TOOL_UNDO) say(!seq_undo(t) ? "NOTHING TO UNDO" : lp_undo_ok[t] == 2u ? "UNDONE  SEL: REDO" : "REDONE");
+            else if (tool_at == TOOL_LAYERS) { uint32_t n = loop_layers(lp_now[t]); if (lay_sel[t] >= n) lay_sel[t] = (uint8_t)(n ? n - 1u : 0u); sv = SV_LAYERS; }
+            else if (tool_at == TOOL_CLEAR) sv = SV_CLEAR;
+            else if (tool_at == TOOL_FIX) {
                 if (!lp_now[t]->n) say("NO NOTES");
                 else if (seq_busy(t)) say("FINISH THE PASS");
                 else { seq_keep(t); fix_at = 0; sv = SV_FIX1; }
             } else { sv = SV_LIB; lib_n = set.loop_no[t] % NLIB; lib_act = 0; lib_ask = 0; }
-            if (tool_at == 0u) loop_changed(t);
+            if (tool_at == TOOL_UNDO) loop_changed(t);
             break;
+        case SV_LAYERS:
+            if (!loop_layers(lp_now[t])) say("NO LAYERS YET");
+            else if (seq_busy(t)) say("FINISH THE PASS");
+            else sv = SV_LDEL;
+            break;
+        case SV_LDEL: {
+            uint32_t y = lay_sel[t];
+            if (seq_busy(t)) say("FINISH THE PASS");
+            else if (seq_layer_delete(t, y)) { loop_changed(t); lay_text("LAYER ", y, " DELETED"); }
+            sv = SV_LAYERS;
+            break;
+        }
         case SV_CLEAR:
             if (seq_busy(t)) say("FINISH THE PASS"); else { seq_clear(t); loop_changed(t); say("CLEARED  UNDO BRINGS IT BACK"); }
             sv = SV_TOOLS;
@@ -207,7 +306,8 @@ static void loops_knobs(void)
     uint32_t t = TRK, i;
     int32_t e;
     if ((e = fm1_enc_take(ENC_SELECT)) != 0) {
-        if (sv == SV_TOOLS) tool_at = (uint32_t)clampi((int32_t)tool_at + e, 0, 3);
+        if (sv == SV_TOOLS) tool_at = (uint32_t)clampi((int32_t)tool_at + e, 0, NTOOL - 1);
+        else if (sv == SV_LAYERS) { uint32_t n = loop_layers(lp_now[t]); if (n) lay_sel[t] = (uint8_t)clampi((int32_t)lay_sel[t] + e, 0, (int32_t)n - 1); }
         else if (sv == SV_FIX1 || sv == SV_FIX2) { if (lp_now[t]->n) fix_at = (uint32_t)clampi((int32_t)fix_at + e, 0, (int32_t)lp_now[t]->n - 1); }
         else if (sv == SV_LIB) { lib_act = e > 0; lib_ask = 0; }
         else if (sv == SV_PICK) pick_n = (uint32_t)clampi((int32_t)pick_n + e, 0, (int32_t)NLIB - 1);
@@ -230,6 +330,14 @@ static void loops_knobs(void)
             if (i == 0u) set_step(&set.grid, e, 0, NGRID - 1); else if (i == 1u) set_step(&set.quant, e * 5, 0, 100);
             set_changed();
             break;
+        case SV_LAYERS: {                       /* K1 mutes the layer (left), K2 solos it (right) */
+            uint32_t n = loop_layers(lp_now[t]), bit = 1u << (lay_sel[t] & 15u);
+            if (!n || i > 1u) break;
+            if (i == 0u) { if (e < 0) lay_mute[t] |= (uint16_t)bit; else lay_mute[t] &= (uint16_t)~bit; }
+            else { if (e > 0) lay_solo[t] |= (uint16_t)bit; else lay_solo[t] &= (uint16_t)~bit; }
+            lay_apply(t);
+            break;
+        }
         case SV_FIX1: if (i < 2u) fix_change(i, e); break;
         case SV_FIX2: if (i < 2u) fix_change(2u + i, e); break;
         case SV_LIB: if (i == 0u) { lib_n = (uint32_t)clampi((int32_t)lib_n + e, 0, (int32_t)NLIB - 1); lib_ask = 0; } break;
@@ -358,7 +466,7 @@ static void scene_bands(void)
             uint8_t col[28];
             uint32_t tl = loop_ticks(lp);
             for (k = 0; k < 28u; k++) col[k] = 0;
-            for (k = 0; k < lp->n; k++) { uint32_t s = (uint32_t)lp->ev[k].at * 28u / tl; if (s < 28u && col[s] < 5u) col[s]++; }
+            for (k = 0; k < lp->n; k++) { uint32_t s = ev_at(&lp->ev[k]) * 28u / tl; if (s < 28u && col[s] < 5u) col[s]++; }
             g_rect(140, y + 8, 84, 2, c);
             for (k = 0; k < 28u; k++) if (col[k]) g_rect(140 + (int32_t)k * 3, y + 8 - 2 * col[k], 1, 2 * col[k], c);
             if (sq_run && sq_pos >= 0) g_rect(140 + (int32_t)(at / TPQ * 84u / (len / TPQ)), y + 3, 2, 12, RW_CREAM);
@@ -386,7 +494,7 @@ static void sub_value(uint32_t i, const char *label, const char *v)
 }
 static void scene_sub(void)
 {
-    static const char *const TOOL[4] = {"UNDO PASS", "CLEAR LOOP", "FIX NOTES", "LOOP LIBRARY"};
+    static const char *const TOOL[NTOOL] = {"UNDO PASS", "LAYERS", "CLEAR LOOP", "FIX NOTES", "LOOP LIBRARY"};
     uint32_t t = TRK, i;
     uint16_t tc = TRK_C[t];
     const loop_t *lp = lp_now[t];
@@ -417,9 +525,9 @@ static void scene_sub(void)
         break;
     case SV_TOOLS:
         frame_head("LOOP TOOLS", tc, r);
-        for (i = 0; i < 4u; i++) {
-            if (i == tool_at) g_rect(14, 60 + (int32_t)i * 36, 3, 12, tc);
-            g_text(26, 58 + (int32_t)i * 36, &FONT_S, TOOL[i], i == tool_at ? RW_CREAM : RW_MUTED);
+        for (i = 0; i < NTOOL; i++) {
+            if (i == tool_at) g_rect(14, 52 + (int32_t)i * 32, 3, 12, tc);
+            g_text(26, 50 + (int32_t)i * 32, &FONT_S, TOOL[i], i == tool_at ? RW_CREAM : RW_MUTED);
         }
         foot = "SELECT: TOOL   SEL: OPEN";
         break;
@@ -430,6 +538,34 @@ static void scene_sub(void)
         g_centre(110, &FONT_S, "ONLY THIS LOOP", RW_MUTED);
         g_centre(150, &FONT_S, "SEL: CLEAR / HOME: KEEP", RW_CREAM);
         break;
+    case SV_LAYERS: {                           /* (0.13) five rows around the selected one */
+        uint32_t n = loop_layers(lp), y0, y;
+        frame_head("LAYERS", tc, r);
+        if (!n) { g_centre(96, &FONT_S, "NO LAYERS YET", RW_MUTED); g_centre(122, &FONT_S, "EVERY PASS IS ONE", RW_MUTED); foot = "HOME: BACK"; break; }
+        y0 = lay_sel[t] < 2u ? 0u : lay_sel[t] - 2u;
+        if (n > 5u && y0 > n - 5u) y0 = n - 5u;
+        if (n <= 5u) y0 = 0;
+        for (y = y0; y < n && y < y0 + 5u; y++) {
+            int32_t row = 50 + (int32_t)(y - y0) * 30;
+            uint32_t sel = y == lay_sel[t], m = lay_mute[t] >> y & 1u, so = lay_solo[t] >> y & 1u;
+            uint32_t heard = lay_play[t] >> y & 1u;
+            if (sel) g_rect(14, row + 2, 3, 12, tc);
+            a[0] = 'L'; fmt_nn(a + 1, y + 1u, 2);
+            g_text(26, row, &FONT_S, a, sel ? RW_CREAM : RW_MUTED);
+            fmt_u(b, layer_notes(lp, y)); scat(b, " NOTES");
+            g_text(70, row, &FONT_S, b, heard ? (sel ? RW_CREAM : RW_MUTED) : RW_RULE);
+            if (so || m) g_right(226, row, &FONT_S, so ? "SOLO" : "MUTE", so ? tc : RW_MUTED);
+        }
+        foot = "K1: MUTE  K2: SOLO  SEL: DEL";
+        break;
+    }
+    case SV_LDEL:
+        a[0] = 0; scat(a, "DELETE L"); fmt_nn(a + slen(a), lay_sel[t] + 1u, 2); scat(a, "?");
+        frame_head(a, tc, r);
+        fmt_u(b, layer_notes(lp, lay_sel[t])); scat(b, " NOTES"); g_centre(70, &FONT_S, b, RW_CREAM);
+        g_centre(110, &FONT_S, "THE ONES ABOVE MOVE DOWN", RW_MUTED);
+        g_centre(150, &FONT_S, "SEL: DELETE / HOME: KEEP", RW_CREAM);
+        break;
     case SV_FIX1: case SV_FIX2: {
         uint32_t len = loop_ticks(lp);
         fmt_u(r, fix_at + 1u); scat(r, "/"); fmt_u(r + slen(r), lp->n); scat(r, sv == SV_FIX1 ? "   1/2" : "   2/2");
@@ -438,19 +574,19 @@ static void scene_sub(void)
             const lev_t *e = &lp->ev[fix_at];
             if (sv == SV_FIX1) {
                 fmt_note(a, e->note); sub_value(0, "PITCH", a);
-                fmt_u(b, e->at / BAR_TICKS + 1u); scat(b, "."); fmt_u(b + slen(b), e->at % BAR_TICKS / TPQ + 1u); scat(b, "."); fmt_nn(b + slen(b), e->at % TPQ, 2);
+                fmt_u(b, ev_at(e) / BAR_TICKS + 1u); scat(b, "."); fmt_u(b + slen(b), ev_at(e) % BAR_TICKS / TPQ + 1u); scat(b, "."); fmt_nn(b + slen(b), ev_at(e) % TPQ, 2);
                 sub_value(1, "START", b);
             } else {
                 static const uint16_t NV_T[5] = {TPQ / 4u, TPQ / 2u, TPQ, 2u * TPQ, 4u * TPQ};
                 static const char *const NV_N[5] = {"1/16", "1/8", "1/4", "1/2", "1 BAR"};
-                for (i = 0; i < 5u && NV_T[i] != e->len; i++) ;
+                for (i = 0; i < 5u && NV_T[i] != ev_len(e); i++) ;
                 if (i < 5u) scat(a, NV_N[i]);
-                else { uint32_t h = (uint32_t)e->len * 100u / TPQ; fmt_u(a, h / 100u); scat(a, "."); fmt_nn(a + slen(a), h % 100u, 2); }
+                else { uint32_t h = ev_len(e) * 100u / TPQ; fmt_u(a, h / 100u); scat(a, "."); fmt_nn(a + slen(a), h % 100u, 2); }
                 sub_value(0, i < 5u ? "DURATION" : "DURATION / BEATS", a);
                 fmt_u(b, e->vel); sub_value(1, "VELOCITY", b);
             }
             g_rect(14, 180, 212, 1, RW_RULE);     /* where it is in the loop */
-            g_rect(14 + (int32_t)((uint32_t)e->at * 212u / len), 177, (int32_t)((uint32_t)e->len * 212u / len) + 2, 4, tc);
+            g_rect(14 + (int32_t)(ev_at(e) * 212u / len), 177, (int32_t)(ev_len(e) * 212u / len) + 2, 4, tc);
         }
         foot = "SELECT: NOTE   SEL: DELETE";
         break;

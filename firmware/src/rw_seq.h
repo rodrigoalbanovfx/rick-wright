@@ -33,9 +33,45 @@
 _Static_assert(LOOP_BARS == FREE_BARS, "rw_free.h reads a FREE take as up to LOOP_BARS bars");
 #define TAKE_EV 384u                            /* notes one pass can add */
 #define SEQ_SOUNDING 12u                        /* loop notes sounding at once, per track */
-typedef struct { uint16_t at, len; uint8_t note, vel; } lev_t;      /* at, len: ticks */
+typedef struct { uint16_t at, len; uint8_t note, vel; } lev_t;      /* at, len: ticks (and the layer, EV_*) */
 typedef struct { uint8_t bars, pad; uint16_t n; lev_t ev[LOOP_EV]; } loop_t;   /* sorted by `at`; n 0: empty */
 _Static_assert(sizeof(loop_t) == 4u + 6u * LOOP_EV, "loop_t is stored as it is");
+/* (0.13) LAYERS: every pass that adds notes is a layer of its loop, 16 at most, numbered from 0 in the order they were
+ * played. A note's layer rides in the bits its ticks never reach (a loop is 6144 ticks at most: 13 bits), so a loop
+ * stored by an older firmware is one layer, the first, and the stored form did not change: `at` keeps the layer's
+ * low three bits over bit 13, `len` the fourth. Each track's layers can be muted or soloed; deleting one moves the
+ * ones above it down a place */
+#define EV_T 0x1FFFu
+#define NLAYER 16u
+_Static_assert(LOOP_BARS * BAR_TICKS <= EV_T, "a loop's ticks fit under the layer's bits");
+static uint32_t ev_at(const lev_t *e) { return e->at & EV_T; }
+static uint32_t ev_len(const lev_t *e) { return e->len & EV_T; }
+static uint32_t ev_layer(const lev_t *e) { return (uint32_t)(e->at >> 13) | (uint32_t)(e->len >> 13 & 1u) << 3; }
+static void ev_put(lev_t *e, uint32_t at, uint32_t len, uint32_t layer)
+{
+    e->at = (uint16_t)((at & EV_T) | (layer & 7u) << 13);
+    e->len = (uint16_t)((len & EV_T) | (layer >> 3 & 1u) << 13);
+}
+static volatile uint32_t lay_play[NTRK] = {0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu};   /* bit l: layer l of the loop sounds */
+static uint16_t lay_mute[NTRK], lay_solo[NTRK];
+static uint8_t lay_sel[NTRK];                   /* the layer HOME + OP2 / OP3 and LAYERS act on */
+/* (0.13) the layers a loop has: one above its highest */
+static uint32_t loop_layers(const loop_t *l)
+{
+    uint32_t i, top = 0;
+    for (i = 0; i < l->n; i++) { uint32_t y = ev_layer(&l->ev[i]) + 1u; if (y > top) top = y; }
+    return top;
+}
+static uint32_t layer_notes(const loop_t *l, uint32_t y)
+{
+    uint32_t i, c = 0;
+    for (i = 0; i < l->n; i++) if (ev_layer(&l->ev[i]) == y) c++;
+    return c;
+}
+/* what of track t sounds: the soloed layers if there are, else all but the muted */
+static void lay_apply(uint32_t t) { lay_play[t] = lay_solo[t] ? lay_solo[t] : 0xFFFFu & ~(uint32_t)lay_mute[t]; }
+static void lay_reset(uint32_t t) { lay_mute[t] = lay_solo[t] = 0; lay_sel[t] = 0; lay_apply(t); }
+static uint16_t lay_drop_bit(uint16_t m, uint32_t y) { return (uint16_t)((m & ((1u << y) - 1u)) | (m >> (y + 1u)) << y); }
 
 static loop_t lp_mem[NTRK][3] __attribute__((section(".pool")));
 static loop_t *volatile lp_now[NTRK] = {&lp_mem[0][0], &lp_mem[1][0], &lp_mem[2][0], &lp_mem[3][0]};
@@ -93,7 +129,7 @@ static void seq_note_play(uint32_t t, const lev_t *e)
         if (sq_snd[t][i].left < least) { least = sq_snd[t][i].left; at = i; }
     }
     if (sq_snd[t][at].left && !key_is_held(t, sq_snd[t][at].note)) rw_note_off(t, sq_snd[t][at].note, 1);
-    sq_snd[t][at].note = e->note; sq_snd[t][at].left = e->len ? e->len : 1u;
+    sq_snd[t][at].note = e->note; sq_snd[t][at].left = ev_len(e) ? ev_len(e) : 1u;
 #ifdef RW_HOST
     if (host_trace) printf("trace loop %u %u %u\n", eng_frames - CTL, t, (uint32_t)e->note);   /* (the block's frame: the clock has counted it) */
 #endif
@@ -185,12 +221,13 @@ static void seq_play(void)
             if (sq_snd[t][i].left && !--sq_snd[t][i].left && !key_is_held(t, sq_snd[t][i].note)) rw_note_off(t, sq_snd[t][i].note, 1);
         if (l != sq_seen[t]) {                  /* the main loop showed another buffer: find the place in it */
             sq_seen[t] = l;
-            for (i = 0; i < l->n && l->ev[i].at < at; i++) ;
+            for (i = 0; i < l->n && ev_at(&l->ev[i]) < at; i++) ;
             sq_next[t] = i;
         }
         if (at == 0u) sq_next[t] = 0;
-        while (sq_next[t] < l->n && l->ev[sq_next[t]].at <= at) {
-            if (l->ev[sq_next[t]].at == at && !(sq_mute >> t & 1u)) seq_note_play(t, &l->ev[sq_next[t]]);
+        while (sq_next[t] < l->n && ev_at(&l->ev[sq_next[t]]) <= at) {
+            const lev_t *e = &l->ev[sq_next[t]];
+            if (ev_at(e) == at && !(sq_mute >> t & 1u) && (lay_play[t] >> ev_layer(e) & 1u)) seq_note_play(t, e);
             sq_next[t]++;
         }
     }
@@ -232,8 +269,7 @@ static void seq_free_end(void)
     for (i = 0; i < n; i++) {                   /* frames -> ticks of the tempo the take turned out to have */
         uint32_t at = free_tick(take[i].at, ratio), l = free_tick(take[i].len, ratio);
         d->ev[i] = take[i];
-        d->ev[i].at = (uint16_t)(at >= total ? total - 1u : at);
-        d->ev[i].len = (uint16_t)(l < 1u ? 1u : l > total ? total : l);
+        ev_put(&d->ev[i], at >= total ? total - 1u : at, l < 1u ? 1u : l > total ? total : l, 0);
     }
     d->n = (uint16_t)n;
     was = lp_now[t]; lp_now[t] = d; lp_spare[t] = was;
@@ -346,6 +382,7 @@ static int seq_undo(uint32_t t)                 /* the loop and its undo change 
     loop_copy(lp_undo[t], lp_now[t]);
     seq_publish(t);
     lp_undo_ok[t] = lp_undo_ok[t] == 1u ? 2u : 1u;
+    lay_reset(t);                               /* (0.13: its layers may not be the ones that were) */
     return 1;
 }
 static void seq_clear(uint32_t t)
@@ -353,37 +390,63 @@ static void seq_clear(uint32_t t)
     seq_keep(t);
     lp_spare[t]->bars = lp_now[t]->bars; lp_spare[t]->pad = 0; lp_spare[t]->n = 0;
     seq_publish(t);
+    lay_reset(t);
 }
 static void loop_insert(loop_t *l, const lev_t *e)   /* in its place by `at` (after the ones already there) */
 {
     uint32_t i = l->n;
     if (l->n >= LOOP_EV) return;
-    while (i && l->ev[i - 1u].at > e->at) { l->ev[i] = l->ev[i - 1u]; i--; }
+    while (i && ev_at(&l->ev[i - 1u]) > ev_at(e)) { l->ev[i] = l->ev[i - 1u]; i--; }
     l->ev[i] = *e;
     l->n++;
+}
+/* layer y out of the loop: its notes go, the ones above move down a place. Returns the notes taken out */
+static uint32_t seq_layer_delete(uint32_t t, uint32_t y)
+{
+    loop_t *d = lp_spare[t];
+    const loop_t *s = lp_now[t];
+    uint32_t i, k = 0, gone = 0;
+    if (seq_busy(t) || !layer_notes(s, y)) return 0;
+    seq_keep(t);
+    d->bars = s->bars; d->pad = 0;
+    for (i = 0; i < s->n; i++) {
+        lev_t e = s->ev[i];
+        uint32_t l = ev_layer(&e);
+        if (l == y) { gone++; continue; }
+        if (l > y) ev_put(&e, ev_at(&e), ev_len(&e), l - 1u);
+        d->ev[k++] = e;
+    }
+    d->n = (uint16_t)k;
+    lay_mute[t] = lay_drop_bit(lay_mute[t], y); lay_solo[t] = lay_drop_bit(lay_solo[t], y);
+    if (lay_sel[t] && lay_sel[t] >= y) lay_sel[t]--;
+    lay_apply(t);
+    seq_publish(t);
+    return gone;
 }
 /* the take into the loop. grid: ticks (0 none); amount 0 .. 100: how far a start moves towards its line. A loop
  * without notes becomes `bars` long. Returns the notes added */
 static uint32_t seq_commit(uint32_t t, uint32_t bars, uint32_t grid, uint32_t amount)
 {
     loop_t *d = lp_spare[t];
-    uint32_t i, n = take_n, len;
+    uint32_t i, n = take_n, len, layer;
     if (!n) return 0;
     seq_keep(t);
     loop_copy(d, lp_now[t]);
     if (!d->n) d->bars = (uint8_t)(bars < 1u ? 1u : bars > LOOP_BARS ? LOOP_BARS : bars);
     len = loop_ticks(d);
+    layer = loop_layers(d);                     /* (0.13) the pass is the next layer; past 16 it joins the 16th */
+    if (layer >= NLAYER) layer = NLAYER - 1u;
     for (i = 0; i < n; i++) {
         lev_t e = take[i];
-        uint32_t at = e.at % len;
+        uint32_t at = e.at % len, l = e.len;
         if (grid && amount) {
             uint32_t line = (at + grid / 2u) / grid * grid;
             int32_t move = ((int32_t)line - (int32_t)at) * (int32_t)amount / 100;
             at = (uint32_t)((int32_t)at + move + (int32_t)len) % len;
         }
-        e.at = (uint16_t)at;
-        if (!e.len) e.len = 1;
-        if (e.len > len) e.len = (uint16_t)len;
+        if (!l) l = 1;
+        if (l > len) l = len;
+        ev_put(&e, at, l, layer);
         loop_insert(d, &e);
     }
     take_n = 0;
@@ -403,7 +466,7 @@ static uint32_t seq_edit(uint32_t t, uint32_t i, const lev_t *e, int remove)
     if (!remove) {
         loop_insert(d, e);
         for (k = 0; k < d->n; k++)
-            if (d->ev[k].at == e->at && d->ev[k].note == e->note && d->ev[k].len == e->len) break;
+            if (d->ev[k].at == e->at && d->ev[k].note == e->note && d->ev[k].len == e->len) break;   /* (the layer too) */
     } else if (k >= d->n && k) k = d->n - 1u;
     seq_publish(t);
     return k;

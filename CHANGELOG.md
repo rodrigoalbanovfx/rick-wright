@@ -1,5 +1,30 @@
 # Changelog
 
+## Rick Wright 0.13 - 2026-12-06 (loops in layers, held gestures, one big picture on the play page)
+
+- **LAYERS.** Every pass that adds notes to a loop is a layer of it, 16 at most (past 16 a pass joins the 16th).
+  LOOP TOOLS has LAYERS: SELECT picks a layer, K1 mutes it (left), K2 solos it (right), SEL asks to delete it
+  (SEL again: deleted, the ones above move down a place; UNDO PASS brings it back). From anywhere, HOME + OP2
+  mutes the selected layer and HOME + OP3 solos it; the two keys glow while it is muted or soloed. A new pass
+  becomes the selected layer. Muting and soloing are for playing: they are not stored, and loading, clearing or
+  undoing a loop sets them back.
+- **Hold REC for 1 s: the last pass is taken back** (its layer deleted). The press still acts at once as before;
+  the hold then takes back what the press began (an arm, or a pass that started while it was held: not kept).
+  Hold again for the pass before it.
+- **Hold PLAY and REC together for 1.5 s: every loop and the tempo are cleared.** The transport stops, a pass or
+  an arm is dropped, the tempo goes back to 120 and the next FREE loop sets it again. Each track's UNDO PASS
+  still brings its loop back.
+- **HOME + OP6 switches the click on and off** (ON or OFF; GLOBAL's CLICK still has REC). OP6 glows while it is on.
+- **FREE is a new loop's LENGTH from the start**, and once for an instrument updated from an earlier firmware.
+- **The play page's band is one picture across, of the knob turned last** (for 1.5 s), else of the set's first
+  knob. Every knob of the 16 sets has its picture: the filter, the filter and amp envelopes, DRIVE's curve,
+  GLIDE, the LFO at its depth, the ensemble (with its speed), DETUNE's beat, STRINGS' BRIGHT shelf, the echo,
+  chorus and reverb with the three mixes, and the DRUMS' struck drum.
+- No stored value changes its meaning: a note's layer rides in bits of its start and length that a loop never
+  reaches (13 bits of ticks), so the stored loops are those of 0.12.1, each one layer, and the backup page reads
+  them unchanged. Package identity FM-1_4313. The 58 programs render sample for sample as in 0.12.1; the update
+  loader is 0.9.1's.
+
 ## Rick Wright 0.12.1 - 2026-12-06 (STRINGS: DRIVE and DETUNE keep the level)
 
 - **DRIVE holds the level whatever goes into it.** 0.12 took off what the soft stage added to one chord at one

@@ -37,7 +37,7 @@ updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
 | Control | What it does |
 |---|---|
-| **HOME** | the play page; again: the mixer (SELECT: its row). Held, with a black key: OP1 the track's HOLD, MONO / POLY the play mode; no key sounds meanwhile |
+| **HOME** | the play page; again: the mixer (SELECT: its row). Held, with a black key: OP1 the track's HOLD, OP2 / OP3 mute / solo the loop's selected layer, OP6 the click, MONO / POLY the play mode; no key sounds meanwhile |
 | **SELECT** | the track under the keys, A - D |
 | **ALGORITHM** | play page: the four sets of knobs (PLAY and three more, per engine); edit pages: the next / previous page |
 | **PRESETS** | the browser: the sound is heard at once; SEL keeps it, HOME takes it back, SELECT changes bank |
@@ -47,19 +47,21 @@ updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 | **GLO** | OUTPUT, GLOBAL, CLOCK, SCALE, DRIVE |
 | **SAVE** | store the sound in the user's bank (a place, a name; SAVE again) |
 | **SEQ** | the loops: PHRASE, again PLAY OVER |
-| **PLAY / REC** | start and stop; arm a pass on the live track, end it |
+| **PLAY / REC** | start and stop; arm a pass on the live track, end it. REC held 1 s: the last pass taken back; PLAY + REC held 1.5 s: every loop and the tempo cleared |
 | **OCT** | the keys an octave down / up |
 
 On the loops' pages: KNOB 1 - 4 mute the four loops, SEL opens the loop picker (a library entry starts on the next
 bar line), EDIT is LOOP SET (length, count-in), again FEEL (grid, quantize amount), held LOOP TOOLS (UNDO PASS,
-CLEAR LOOP, FIX NOTES, LOOP LIBRARY), GLO the tempo, SAVE the library.
+LAYERS, CLEAR LOOP, FIX NOTES, LOOP LIBRARY), GLO the tempo, SAVE the library. Every pass is a layer of its loop
+(16 at most): LAYERS mutes (K1), solos (K2) or deletes (SEL) one.
 
-LOOP SET's first length is FREE: the first loop of a session then begins on the first note and ends at REC, with
+LOOP SET's first length is FREE, and it is where a new loop starts: the first loop of a session then begins on the first note and ends at REC, with
 no click and no count, and the tempo becomes the loop's (1, 2, 4, 8 or 16 bars, whichever puts it between 77.5 and
 155 BPM). Later FREE loops begin on a bar line and end, at REC, on the nearest one.
 
-The buttons glow dim so their names read in the dark, the one in use bright. The black keys printed OP1, MONO and
-POLY glow for the track's HOLD and for how the sound is played; held HOME shows only these.
+The buttons glow dim so their names read in the dark, the one in use bright. The black keys printed OP1, OP2, OP3, OP6,
+MONO and POLY glow for the track's HOLD, the selected layer muted or soloed, the click on, and how the sound is
+played; held HOME shows only these.
 
 ## Storage and updates
 

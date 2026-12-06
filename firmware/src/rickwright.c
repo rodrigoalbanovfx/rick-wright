@@ -149,6 +149,9 @@ static uint32_t keys_prev;
  * black keys (left to right: OP1 .. OP6, PIT, GLO, MONO, POLY, one bare). HOME by itself acts when it is let go, and
  * only if no key was pressed meanwhile (app_main) */
 #define KEY_HOLD 1u                             /* F#3, "OP1": the track's HOLD */
+#define KEY_LMUTE 3u                            /* (0.13) G#3, "OP2": the selected layer of the loop muted */
+#define KEY_LSOLO 5u                            /* (0.13) A#3, "OP3": ... soloed */
+#define KEY_CLICK 13u                           /* (0.13) F#4, "OP6": the click on or off */
 #define KEY_MONO 20u                            /* C#5, "MONO" */
 #define KEY_POLY 22u                            /* D#5, "POLY" */
 static uint32_t key_cmd;                        /* the keys pressed under HOME: no note then, none when they are let go */
@@ -156,6 +159,8 @@ static uint32_t home_keys;                      /* a key was pressed since HOME 
 static void home_key(uint32_t k)
 {
     if (k == KEY_HOLD) { ctl_latch ^= 1u << TRK; say(ctl_latch >> TRK & 1u ? "HOLD ON" : "HOLD OFF"); }
+    else if (k == KEY_LMUTE || k == KEY_LSOLO) lay_toggle(TRK, k == KEY_LSOLO);
+    else if (k == KEY_CLICK) { set.click = set.click == CLICK_ON ? CLICK_OFF : CLICK_ON; set_changed(); say(set.click == CLICK_ON ? "CLICK ON" : "CLICK OFF"); }
     else if (k == KEY_MONO || k == KEY_POLY) {
         uint32_t e = sp_engine(cur()->v);
         if (e == EG_LEAD) say("LEAD: MONO ONLY");          /* (rw_poly.h part_mode: the LEAD is always MONO) */
@@ -292,6 +297,9 @@ static void lights(void)
      * POLY engine's play mode (neither for PAIR and STACK), and for the others the one they always are (LEAD mono,
      * STRINGS and DRUMS every key). Dim under the notes; while HOME is held it is all the keys show, bright */
     if (ctl_latch >> TRK & 1u) state |= 1u << KEY_HOLD;
+    if (set.click == CLICK_ON) state |= 1u << KEY_CLICK;                /* (0.13) and the selected layer: muted, soloed */
+    if (lay_mute[TRK] >> (lay_sel[TRK] & 15u) & 1u) state |= 1u << KEY_LMUTE;
+    if (lay_solo[TRK] >> (lay_sel[TRK] & 15u) & 1u) state |= 1u << KEY_LSOLO;
     if (e == EG_LEAD || (e == EG_POLY && cur()->v[SP_PLAY] == PM_MONO)) state |= 1u << KEY_MONO;
     else if (e != EG_POLY || cur()->v[SP_PLAY] == PM_POLY) state |= 1u << KEY_POLY;
     glow = state;
@@ -372,7 +380,7 @@ static void app_main(void)
         b &= ~(1u << BTN_HOME);                 /* (0.10) HOME acts when it is let go, unless a key was a command meanwhile */
         if ((rel >> BTN_HOME & 1u) && !home_keys) b |= 1u << BTN_HOME;
         if (b >> BTN_PLAY & 1u) tr_play();
-        if (b >> BTN_REC & 1u) tr_rec();
+        if (b >> BTN_REC & 1u) { rec_pressed(); tr_rec(); }
         if (b & (1u << BTN_OCT_DOWN | 1u << BTN_OCT_UP)) {
             set.oct = (int8_t)clampi(set.oct + (b >> BTN_OCT_UP & 1u ? 1 : -1), -3, 3);
             store_mark(ST_SET);

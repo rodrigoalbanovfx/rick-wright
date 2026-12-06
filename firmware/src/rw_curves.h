@@ -271,16 +271,19 @@ static void cu_wave(int32_t x, int32_t w, const uint8_t *pv, uint32_t eng, uint3
     }
 }
 /* two oscillators a little apart: their sum's level over two seconds at A 440 (FINE = +-50 cents) */
-static void cu_beat(int32_t x, int32_t w, const uint8_t *pv, uint16_t c)
+static void cu_beat_c(int32_t x, int32_t w, int32_t cents, int32_t two, uint16_t c)
 {
-    int32_t cents = ((int32_t)pv[SP_B_FINE] - 128) * 100 / 256, i, two = pv[SP_B_SHAPE] != SH_OFF && pv[SP_B_LEVEL] && pv[SP_A_LEVEL];
-    int32_t hz_x100 = (cents < 0 ? -cents : cents) * 254 / 10;   /* 440 (2^(c / 1200) - 1) ~ 0.254 c */
+    int32_t i, hz_x100 = (cents < 0 ? -cents : cents) * 254 / 10;   /* 440 (2^(c / 1200) - 1) ~ 0.254 c */
     cu_floor(x, w);
     cu_start();
     for (i = 0; i < w; i++) {
         int32_t deg = two ? i * 2 * hz_x100 * 180 / (100 * w) : 0, a = cu_sin(deg + 90);
         cu_to(x + i, CU_YB - 3 - ((a < 0 ? -a : a) * (CU_H - 3)) / 256, c);
     }
+}
+static void cu_beat(int32_t x, int32_t w, const uint8_t *pv, uint16_t c)
+{
+    cu_beat_c(x, w, ((int32_t)pv[SP_B_FINE] - 128) * 100 / 256, pv[SP_B_SHAPE] != SH_OFF && pv[SP_B_LEVEL] && pv[SP_A_LEVEL], c);
 }
 /* the unison's voices: where each stands around the note */
 static void cu_unison(int32_t x, int32_t w, const uint8_t *pv, uint16_t c)
@@ -309,16 +312,31 @@ static void cu_registers(int32_t x, int32_t w, const uint8_t *pv, uint16_t c)
         prev = y;
     }
 }
-static void cu_ensemble(int32_t x, int32_t w, uint32_t ens, uint16_t c)
+static void cu_ensemble_f(int32_t x, int32_t w, uint32_t ens, int32_t f_q12, uint16_t c)   /* f: the rates' factor (ENS SPEED) */
 {
     int32_t i, j, mid = CU_YB - CU_H / 2;
     cu_dots_h(x, w, mid, RW_RULE);
     for (j = 2; j >= 0; j--) {                  /* (the first tap last: on top) */
         cu_start();
         for (i = 0; i < w; i += 2) {            /* 0.63 Hz and 6.1 Hz over 2 s; +-1.2 ms and +-0.11 ms (rw_strings.h) */
-            int32_t slow = cu_sin(i * 454 / w + j * 120), fast = cu_sin(i * 4392 / w + j * 120);
+            int32_t slow = cu_sin(((i * 454 / w) * f_q12 >> 12) + j * 120);   /* (no 64-bit division on this core) */
+            int32_t fast = cu_sin(((i * 4392 / w) * f_q12 >> 12) + j * 120);
             cu_to(x + i, mid - ((slow * 53 + fast * 5) * (int32_t)ens * (CU_H / 2 - 1)) / (256 * 58 * 127), j ? RW_RULE : c);
         }
+    }
+}
+
+static void cu_ensemble(int32_t x, int32_t w, uint32_t ens, uint16_t c) { cu_ensemble_f(x, w, ens, 4096, c); }
+/* (0.13) a high shelf: flat, then g up or down (-24 .. 24 steps) from the middle of the band on */
+static void cu_shelf(int32_t x, int32_t w, int32_t g, uint16_t c)
+{
+    int32_t i, mid = CU_YB - CU_H / 2, k0 = w * 45 / 100, k1 = w * 70 / 100;
+    cu_dots_h(x, w, mid, RW_RULE);
+    cu_start();
+    for (i = 0; i < w; i += 2) {
+        int32_t r = i <= k0 ? 0 : i >= k1 ? 256 : (i - k0) * 256 / (k1 - k0);
+        r = (r * r * (768 - 2 * r)) >> 16;      /* (smooth: 3r^2 - 2r^3) */
+        cu_to(x + i, mid - g * r * (CU_H / 2 - 1) / (24 * 256), c);
     }
 }
 
@@ -458,7 +476,7 @@ static void cu_drums(const uint8_t *pv, uint32_t drum, uint16_t c)
 
 /* ---- what each page shows. pv: the sound; fx: its effect parameters (0.5.2: the sound's own); dv: the drive send's TYPE,
  * DRIVE (the settings'); quarter_ms: a quarter note now */
-typedef struct { const uint8_t *pv, *fx; uint32_t eng, quarter_ms, dv_type, dv_amt, drum; } rw_curves_t;
+typedef struct { const uint8_t *pv, *fx; uint32_t eng, quarter_ms, dv_type, dv_amt, drum; int32_t big; } rw_curves_t;   /* big: the play page's knob */
 
 static int32_t rw_curves_has(uint32_t page)
 {
@@ -470,6 +488,11 @@ static uint32_t rw_curves_key(uint32_t page, const rw_curves_t *q)
         SP_B_FINE, SP_CUTOFF, SP_RESO, SP_FILTER, SP_BLEND, SP_PUSH, SP_C_RISE, SP_C_FALL, SP_C_HOLD, SP_C_FADE, SP_L_RISE, SP_L_FALL, SP_L_HOLD, SP_L_FADE, SP_LFO_SHAPE, SP_LFO_RATE,
         SP_LFO_WAIT, SP_LFO_PITCH, SP_LFO_WIDTH, SP_LFO_CUT, SP_LFO_LEVEL, SP_PLAY, SP_STACK, SP_DETUNE, SP_GLIDE, SP_ARP, SP_ARP_RANGE, SP_ARP_GATE};
     uint32_t h = 2166136261u ^ (page * 97u), i;
+    if (page == PG_PERFORM) {                   /* (0.13) its picture can be an effect's: those too, and which it is */
+        h = (h ^ (uint32_t)(q->big + 1)) * 16777619u;
+        for (i = SP_CHO_RATE; i <= SP_ROOM_MIX; i++) h = (h ^ q->fx[i]) * 16777619u;
+        h = (h ^ q->quarter_ms) * 16777619u;
+    }
     if (page >= PG_DELAY && page <= PG_CHORUS) {
         for (i = SP_CHO_RATE; i <= SP_ROOM_MIX; i++) h = (h ^ q->fx[i]) * 16777619u;
         h = (h ^ q->quarter_ms) * 16777619u;
@@ -478,28 +501,48 @@ static uint32_t rw_curves_key(uint32_t page, const rw_curves_t *q)
     if (q->eng == EG_DRUMS) h = (h ^ q->drum) * 16777619u;
     return h | 1u;
 }
+/* (0.13) the play page: one picture across the band, of the knob turned last (the set's first when none was) */
+static void cu_big(int32_t p, const rw_curves_t *q, uint16_t c)
+{
+    const uint8_t *pv = q->pv, *fx = q->fx;
+    uint32_t eng = q->eng, win, d, hz;
+    if (eng == EG_DRUMS && (p == SP_E1 || p == SP_E2 || p == SP_E3 || p == SP_CUTOFF || p == SP_LEVEL)) { cu_drums(pv, q->drum, c); return; }
+    switch (p) {
+    case SP_CUTOFF: case SP_RESO: cu_patch_filter(12, 216, pv, eng, c); break;
+    case SP_BLEND: cu_shelf(12, 216, (int32_t)sp_in(pv, SP_BLEND, 48) - 24, c); break;
+    case SP_CONTOUR: case SP_C_RISE: case SP_C_FALL: cu_env(12, 216, pv, SP_C_RISE, SP_C_FALL, SP_C_HOLD, SP_C_FADE, 1, c); break;
+    case SP_L_RISE: case SP_L_FALL: case SP_L_HOLD: case SP_L_FADE: cu_env(12, 216, pv, SP_L_RISE, SP_L_FALL, SP_L_HOLD, SP_L_FADE, eng != EG_STRINGS, c); break;
+    case SP_PUSH: cu_xfer(12, 216, CU_X_VOICE, rw_db_q12((int32_t)sp_in(pv, SP_PUSH, 96)) >> 4, c); break;
+    case SP_GLIDE: cu_glide(12, 216, pv[SP_GLIDE], c); break;
+    case SP_E3: cu_ensemble(12, 216, sp_in(pv, SP_E3, 100) * 127u / 100u, c); break;
+    case SP_DRIFT: {
+        int32_t spd = (int32_t)sp_in(pv, SP_DRIFT, 100);
+        cu_ensemble_f(12, 216, sp_in(pv, SP_E3, 100) * 127u / 100u, spd == (int32_t)STR_START_DRIFT ? 4096 : rw_db_q12((spd - (int32_t)STR_START_DRIFT) * 48 / 50), c);
+        break;
+    }
+    case SP_DETUNE: cu_beat_c(12, 216, (int32_t)sp_in(pv, SP_DETUNE, 64) * 100 / 256, 1, c); break;
+    case SP_LFO_RATE: case SP_LFO_PITCH: case SP_LFO_WIDTH: case SP_LFO_CUT: case SP_LFO_LEVEL:
+        hz = RW_LFO_CHZ[sp_in(pv, SP_LFO_RATE, 200)];
+        d = p == SP_LFO_RATE ? 127u : SPDEF[p].max == 100u ? sp_in(pv, (uint32_t)p, 100) * 127u / 100u : sp_in(pv, (uint32_t)p, 127);
+        win = cu_window(hz);
+        cu_lfo(12, 200, pv[SP_LFO_SHAPE], hz, win, RW_LFO_WAIT[sp_in(pv, SP_LFO_WAIT, 100)] * 363u / 1000u, d, c);
+        cu_window_label(228, win);
+        break;
+    case SP_ECHO_MIX: case SP_ECHO_TIME: case SP_ECHO_FB: case SP_ECHO_TONE:
+        cu_echo(12, 168, fx[SP_ECHO_TIME], fx[SP_ECHO_FB], q->quarter_ms, c); cu_mixes(fx); break;
+    case SP_CHO_MIX: case SP_CHO_RATE: case SP_CHO_DEPTH: cu_chorus(12, 168, fx[SP_CHO_RATE], fx[SP_CHO_DEPTH], c); cu_mixes(fx); break;
+    case SP_ROOM_MIX: case SP_ROOM_TIME: case SP_ROOM_DAMP: case SP_ROOM_PRE:
+        cu_reverb(12, 168, fx[SP_ROOM_TIME], fx[SP_ROOM_DAMP], fx[SP_ROOM_PRE], c); cu_mixes(fx); break;
+    default: cu_patch_filter(12, 216, pv, eng, c); break;
+    }
+}
 static void rw_curves_draw(uint32_t page, const rw_curves_t *q, uint16_t accent)   /* into the canvas that is open */
 {
     const uint8_t *pv = q->pv, *fx = q->fx;
     uint32_t eng = q->eng, win;
     int32_t i;
     switch (page) {
-    case PG_PERFORM:
-        if (eng == EG_DRUMS) cu_drums(pv, q->drum, accent);
-        else if (eng == EG_LEAD) {                  /* CUTOFF + RESONANCE, GLIDE, DRIVE */
-            cu_patch_filter(12, 88, pv, eng, accent);
-            cu_glide(112, 52, pv[SP_GLIDE], accent);
-            cu_xfer(176, 52, CU_X_VOICE, rw_db_q12((int32_t)sp_in(pv, SP_PUSH, 96)) >> 4, accent);
-        } else if (eng == EG_STRINGS) {        /* ATTACK + RELEASE, TONE, ENSEMBLE */
-            cu_env(12, 64, pv, SP_L_RISE, 0, 0, SP_L_FADE, 0, accent);
-            cu_patch_filter(88, 64, pv, eng, accent);
-            cu_ensemble(164, 64, sp_in(pv, SP_E3, 100) * 127u / 100u, accent);
-        } else {                                /* ATTACK + RELEASE (the whole envelope), CUTOFF, DETUNE */
-            cu_env(12, 76, pv, SP_L_RISE, SP_L_FALL, SP_L_HOLD, SP_L_FADE, 1, accent);
-            cu_patch_filter(100, 64, pv, eng, accent);
-            cu_beat(176, 52, pv, accent);
-        }
-        break;
+    case PG_PERFORM: cu_big(q->big, q, accent); break;
     case PG_ENGINE:
         if (eng == EG_DRUMS) cu_drums(pv, q->drum, accent);
         else if (eng == EG_STRINGS) { cu_registers(12, 100, pv, accent); cu_ensemble(128, 100, sp_in(pv, SP_E3, 100) * 127u / 100u, accent); }
