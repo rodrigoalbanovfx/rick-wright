@@ -8,5 +8,6 @@
   "image": "docs/card.png",
   "color": "#FCA44C",
   "sounds": "own",
-  "cheat": "https://github.com/rodrigoalbanovfx/rick-wright/blob/main/docs/cheatsheet.pdf"
+  "cheat": "https://github.com/rodrigoalbanovfx/rick-wright/blob/main/docs/cheatsheet.pdf",
+  "verify": "hub-535f164f"
 }
