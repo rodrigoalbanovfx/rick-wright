@@ -63,7 +63,8 @@ static void set_start(void)
 
 /* ---- the programs */
 #define PS_N 50u
-#define PS_TAG 0x34505752u                      /* "RWP4" */
+#define PS_TAG 0x35505752u                      /* "RWP5" */
+#define PS_TAG_011 0x34505752u                  /* "RWP4": 0.9.3 .. 0.11's (STRINGS read fewer values: sound_strings12) */
 #define PS_TAG_092 0x33505752u                  /* "RWP3": 0.9.2's (STRINGS' TONE took the level with it: sound_untone) */
 #define PS_TAG_091 0x32505752u                  /* "RWP2": 0.8 .. 0.9.1's (and STRINGS and DRUMS 6 dB lower: sound_unlift) */
 #define PS_TAG_OLD 0x31505752u                  /* "RWP1": 0.2 .. 0.7's sounds */
@@ -88,7 +89,8 @@ static void prog_put(uint32_t n, const sound_t *p)
 }
 
 /* ---- the session's sounds */
-#define WS_TAG 0x33575752u                      /* "RWW3" */
+#define WS_TAG 0x34575752u                      /* "RWW4" */
+#define WS_TAG_011 0x33575752u                  /* "RWW3": 0.9.3 .. 0.11's */
 #define WS_TAG_092 0x32575752u                  /* "RWW2": 0.9.2's */
 #define WS_TAG_091 0x31575752u                  /* "RWW1": 0.8 .. 0.9.1's */
 typedef struct { uint32_t tag; uint8_t edited[NTRK]; sound_t p[NTRK]; } ws_t;
@@ -227,10 +229,11 @@ static void session_load(void)
 {
     static ws_t w;
     uint32_t t;
-    if (!blob_load(4, &w, sizeof w) && (w.tag == WS_TAG || w.tag == WS_TAG_092 || w.tag == WS_TAG_091)) {
+    if (!blob_load(4, &w, sizeof w) && (w.tag == WS_TAG || w.tag == WS_TAG_011 || w.tag == WS_TAG_092 || w.tag == WS_TAG_091)) {
         for (t = 0; t < NTRK; t++) {
             if (w.tag == WS_TAG_091) sound_unlift(&w.p[t]);
-            if (w.tag != WS_TAG) sound_untone(&w.p[t]);
+            if (w.tag != WS_TAG && w.tag != WS_TAG_011) sound_untone(&w.p[t]);
+            if (w.tag != WS_TAG) sound_strings12(&w.p[t]);
             live_p[t] = w.p[t]; trk_edited[t] = w.edited[t];
         }
         if (w.tag != WS_TAG) st_dirty |= ST_SOUNDS;   /* (written again in the new form) */
@@ -250,14 +253,15 @@ static int store_boot(void)
     seq_init();
     memset(&o, 0, sizeof o);
     for (i = 0; i < NPSECT; i++) {
-        if (psect_load(i, &psect[i], sizeof psect[i]) || (psect[i].tag != PS_TAG && psect[i].tag != PS_TAG_092 && psect[i].tag != PS_TAG_091 && psect[i].tag != PS_TAG_OLD))
+        if (psect_load(i, &psect[i], sizeof psect[i]) || (psect[i].tag != PS_TAG && psect[i].tag != PS_TAG_011 && psect[i].tag != PS_TAG_092 && psect[i].tag != PS_TAG_091 && psect[i].tag != PS_TAG_OLD))
             memset(&psect[i], 0, sizeof psect[i]);
-        if (psect[i].tag == PS_TAG_OLD || psect[i].tag == PS_TAG_091 || psect[i].tag == PS_TAG_092) {
+        if (psect[i].tag == PS_TAG_OLD || psect[i].tag == PS_TAG_091 || psect[i].tag == PS_TAG_092 || psect[i].tag == PS_TAG_011) {
             for (k = 0; k < PS_N; k++)
                 if (psect[i].used[k]) {
                     if (psect[i].tag == PS_TAG_OLD) sound_from_old(&psect[i].p[k]);
-                    if (psect[i].tag != PS_TAG_092) sound_unlift(&psect[i].p[k]);
-                    sound_untone(&psect[i].p[k]);
+                    if (psect[i].tag != PS_TAG_092 && psect[i].tag != PS_TAG_011) sound_unlift(&psect[i].p[k]);
+                    if (psect[i].tag != PS_TAG_011) sound_untone(&psect[i].p[k]);
+                    sound_strings12(&psect[i].p[k]);
                 }
             st_dirty |= ST_PROG0 << i;
         }
@@ -300,7 +304,7 @@ static int store_boot(void)
                 w.tag = WS_TAG;
                 for (t = 0; t < NTRK; t++) {
                     if (os.magic == OLD_SND_TAG) sound_from_old(&os.p[t]);
-                    sound_unlift(&os.p[t]); sound_untone(&os.p[t]);
+                    sound_unlift(&os.p[t]); sound_untone(&os.p[t]); sound_strings12(&os.p[t]);
                     w.p[t] = os.p[t]; w.edited[t] = os.edited[t]; set.prog[t] = os.prog[t] % NPROG;
                 }
                 old_mixer(os.mx.lvl, os.mx.pan, os.mx.cho, os.mx.dly, os.mx.rev, os.mx.drv);

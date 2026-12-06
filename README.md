@@ -6,7 +6,7 @@ Originally forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by 
 **An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute,
 GPL-3.0-only.
 
-Status: **0.11, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
+Status: **0.12, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
 Wright's own code; it runs on the platform it was forked with (hardware layer, loader, USB, MIDI, display driver,
 updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
@@ -15,7 +15,8 @@ updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 - **Four tracks, one engine each**, sharing eight voices: `POLY` (a two-oscillator polyphonic voice: saw / pulse,
   sync, cross-modulation, a 24 dB ladder or a 12 dB multimode filter, two envelopes, an LFO; `firmware/src/rw_poly.h`
   on `rw_dsp.h`), `LEAD` (three oscillators, the ladder, glide, feedback; `rw_lead.h`), `STRINGS` (a divide-down
-  string ensemble, every held key sounds, with an ensemble chorus; `rw_strings.h`) and `DRUMS` (five kits of sixteen
+  string ensemble, every held key sounds, with an ensemble chorus, a tone filter, brightness, drive and two
+  registers that can be detuned; `rw_strings.h`) and `DRUMS` (five kits of sixteen
   synthesized drums, no samples; `rw_drums.h`).
 - **A sound is 68 values** in their units (`rw_params.h`): dB, ms, Hz, semitones, percent. The factory bank is a
   text file, `firmware/bank/factory.txt`: 48 programs named after Pink Floyd songs and ten drum kits (1-24 BANK 1 /
@@ -75,7 +76,7 @@ RESTORING and starts again by itself. Stop the transport first. The protocol is 
 
 ```
 tests/run_host.sh                                   # the instrument on a computer: sound as WAV, screens as PNG
-tools/build.py --release 0.11 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.11.fwsc
+tools/build.py --release 0.12 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.12.fwsc
 ```
 
 The toolchain is JieLi's pi32v2 clang (`tools/get_toolchain.sh`); the package needs three files of the AC79 SDK

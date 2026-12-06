@@ -192,10 +192,44 @@ static const spdef_t EG_KNOB[NENGINE][3] = {
                   {"DECAY", 16, 8, U_SIGNED, 8, 0, 0}},     /* the decays, +-8 steps of 1.26 */
 };
 static inline uint32_t sp_engine(const uint8_t *sv) { return sv[SP_ENGINE] < NENGINE ? sv[SP_ENGINE] : (uint32_t)EG_POLY; }
-/* a value's entry for this sound: the table's, or the engine's for its three */
+/* (0.12) What STRINGS reads of the common values, beside its three, TONE (CUTOFF), ATTACK and RELEASE, VEL>AMP,
+ * the LFO's vibrato and the wheel, BEND, VOLUME and TRIM:
+ *   SUSTAIN (L_HOLD) and DECAY (L_FALL)   each key's level falls to SUSTAIN while it is held (to 0.11: it stayed full)
+ *   DRIVE (PUSH)                          a soft stage after the tone filter, before the ensemble; its level given back
+ *   BRIGHT (BLEND)                        a shelf above 3 kHz, +-6 dB, beside TONE
+ *   LFO > TONE (LFO_CUT)                  the sound's LFO on the tone filter's corner
+ *   DETUNE (DETUNE)                       the 4' register against the 8', to 25 cents sharp
+ *   ENS SPD (DRIFT)                       the ensemble's two modulations, a quarter to four times their rate
+ * Three of them have another range here than in the other engines (STR_KNOB). Where each starts is where STRINGS
+ * sounded to 0.11 (STR_START_*, which tools/rw_bank.py reads too): the engine's start (sp_engine_start), the factory
+ * bank's STRINGS programs and a STRINGS sound stored by 0.11 and before (rw_store.h) all get these, because what
+ * those bytes held was another engine's and STRINGS never read it */
+#define STR_START_L_HOLD 200u
+#define STR_START_PUSH 0u
+#define STR_START_BLEND 24u
+#define STR_START_LFO_CUT 0u
+#define STR_START_DETUNE 0u
+#define STR_START_DRIFT 50u
+static const spdef_t STR_KNOB[3] = {
+    {"BRIGHT", 48, STR_START_BLEND, U_QDB, 24, 0, 0},
+    {"DETUNE", 64, STR_START_DETUNE, U_FINE, 0, 0, 0},
+    {"ENS SPD", 100, STR_START_DRIFT, U_SIGNED, 50, 0, 0},
+};
+/* a value's entry for this sound: the table's, or the engine's for its three (and STRINGS' other three) */
 static inline const spdef_t *sp_def(const uint8_t *sv, uint32_t p)
 {
-    return p >= SP_E1 && p <= SP_E3 ? &EG_KNOB[sp_engine(sv)][p - SP_E1] : &SPDEF[p];
+    if (p >= SP_E1 && p <= SP_E3) return &EG_KNOB[sp_engine(sv)][p - SP_E1];
+    if (sp_engine(sv) == EG_STRINGS) {
+        if (p == SP_BLEND) return &STR_KNOB[0];
+        if (p == SP_DETUNE) return &STR_KNOB[1];
+        if (p == SP_DRIFT) return &STR_KNOB[2];
+    }
+    return &SPDEF[p];
+}
+static inline void sp_strings_start(uint8_t *sv)
+{
+    sv[SP_L_HOLD] = STR_START_L_HOLD; sv[SP_PUSH] = STR_START_PUSH; sv[SP_BLEND] = STR_START_BLEND;
+    sv[SP_LFO_CUT] = STR_START_LFO_CUT; sv[SP_DETUNE] = STR_START_DETUNE; sv[SP_DRIFT] = STR_START_DRIFT;
 }
 /* The engine was changed: the new engine starts from its own starting voice. (0.9.3) To 0.9.2 only the engine's three
  * values started afresh, and the rest of the sound stayed as the other engine had it: a LEAD's low CUTOFF, which its
@@ -211,6 +245,7 @@ static inline void sp_engine_start(uint8_t *sv)
     uint32_t i, e = sp_engine(sv);
     for (i = SP_E1; i <= SP_TRIM; i++) sv[i] = i <= SP_E3 ? EG_KNOB[e][i - SP_E1].def : SPDEF[i].def;
     if (e == EG_DRUMS) { sv[SP_CUTOFF] = DR_START_TONE; sv[SP_LEVEL] = DR_START_LEVEL; }
+    if (e == EG_STRINGS) sp_strings_start(sv);  /* (0.12) */
 }
 /* (0.9.2) STRINGS and DRUMS sound SP_LIFT quarter decibels louder at the same VOLUME than they did to 0.9.1 (see
  * rw_strings.h, rw_drums.h). A sound of those engines stored by 0.8 .. 0.9.1 has it taken off its VOLUME once, so it
@@ -239,6 +274,17 @@ static void sound_untone(sound_t *s)
     if (sp_engine(s->v) != EG_STRINGS || !d) return;
     d -= str_tone_q(s->v[SP_CUTOFF] > 254u ? 254u : s->v[SP_CUTOFF]);
     s->v[SP_LEVEL] = (uint8_t)(d < 1 ? 1 : d > 200 ? 200 : d);
+}
+/* (0.12) a STRINGS sound stored by 0.11 and before: what STRINGS now reads starts where it sounded (see above) */
+static void sound_strings12(sound_t *s) { if (sp_engine(s->v) == EG_STRINGS) sp_strings_start(s->v); }
+/* (0.12) STRINGS' DRIVE: what the soft stage adds to the level, taken off again, in quarter decibels (a point every
+ * 16 steps of DRIVE, a line between), as str_tone_q: DRIVE changes the colour more than the level */
+static const int8_t STR_DRIVE_Q[7] = {0, 16, 29, 41, 50, 57, 62};   /* (a chord of three keys in the middle, K-weighted, before the track's soft stage) */   /* (a chord of three keys in the middle, K-weighted) */
+static inline int32_t str_drive_q(uint32_t c)
+{
+    uint32_t i = c / 16u, f = c % 16u;
+    if (i >= 6u) return STR_DRIVE_Q[6];
+    return ((int32_t)STR_DRIVE_Q[i] * (int32_t)(16u - f) + (int32_t)STR_DRIVE_Q[i + 1u] * (int32_t)f + 16 * 128 + 8) / 16 - 128;
 }
 static void sound_init(sound_t *s)              /* INIT: every value where the table starts it, the name blank */
 {

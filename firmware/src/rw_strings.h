@@ -23,7 +23,18 @@
  *
  * The delay and LFO figures are the usual published description of that ensemble circuit (three bucket-brigade lines
  * of a few ms, a slow and a fast three-phase modulation), chosen by ear; nothing here is copied from another program.
- * Fixed point, integers only; the lines are int32 in .pool (1 KiB per track), the keys 1 KiB per track in RAM. */
+ * Fixed point, integers only; the lines are int32 in .pool (1 KiB per track), the keys 1 KiB per track in RAM.
+ *
+ * (0.12) Six more values (rw_params.h says which bytes), each costing nothing where it starts:
+ *   SUSTAIN, DECAY   a held key's level falls to SUSTAIN: one more branch of the envelope, per key and block
+ *   DETUNE           the 4' register gets twelve masters of its own, DETUNE sharp of the 8' ones: the dividers'
+ *                    work twice (only then). At 0 both registers are on the one board again, phase-locked
+ *   ENS SPD          the two modulations' rates x 1/4 .. 4; above 1 the slow one's depth falls as the square root,
+ *                    so its pitch wobble grows as the square root, not as the rate
+ *   LFO > TONE       the sound's LFO (the one of the vibrato) on the tone filter's corner, per block
+ *   BRIGHT, DRIVE    once per sample after the tone filter, before the ensemble (so on one signal, not on two
+ *                    sides): a shelf above 3 kHz of +-6 dB; K tanh(x g / K) with g up to 24 dB, K 4 .. 1 (a chord
+ *                    of every key peaks at 0.9), and what that adds to the level taken off behind (str_drive_q) */
 #define STR_NOTES 128u
 #define STR_DLEN 256u                           /* samples, a power of two: 5.8 ms */
 #define STR_BASE_Q8 (176 << 8)                  /* the taps' rest delay: 4.0 ms */
@@ -46,8 +57,11 @@ typedef struct {
 typedef struct {
     strkey_t k[STR_NOTES];
     uint32_t act[STR_NOTES / 32u];              /* bit n: key n sounds (held, or still falling) */
-    uint32_t top[12], inc[12], rinv[12];        /* the master oscillators at octave 0 (MIDI 0..11); rinv = 2^35 / inc */
-    uint8_t omax[12];                           /* the highest octave each may be shifted to (below ~16 kHz) */
+    uint32_t top[2][12], inc[2][12], rinv[2][12];   /* the master oscillators at octave 0 (MIDI 0..11); rinv = 2^35 / inc.
+                                                 * (0.12) [1]: the 4' register's own, while DETUNE is not 0 */
+    uint8_t omax[2][12];                        /* the highest octave each may be shifted to (below ~16 kHz) */
+    uint8_t split;                              /* the 4' register was on its own masters in the last block */
+    int32_t sh;                                 /* BRIGHT's low-pass */
     uint32_t lfo_s, lfo_f, w, tail;
     int32_t d[3];                               /* the taps' delays now, Q8 samples */
     int32_t lp1, lp2, hp;
@@ -59,7 +73,7 @@ typedef struct {
 } strpart_t;
 static strpart_t strp[NPART];
 static int32_t str_line[NPART][STR_DLEN] __attribute__((section(".pool")));
-static int32_t str_wt[12][STR_OCT];             /* (scratch, one track at a time) each divider's weight this block */
+static int32_t str_wt[2][12][STR_OCT];          /* (scratch, one track at a time) each divider's weight this block */
 
 /* a sine for the LFOs: the parabola through the same zeros and peaks, +-32768 */
 static inline int32_t rw_sin(uint32_t ph)
@@ -136,10 +150,10 @@ static int str_render(uint32_t p, int32_t *out)
     const part_t *g = &pt[p];
     const uint8_t *pv = g->p->v;
     int32_t acc[CTL], drop[CTL], corr[CTL + 1u], l8, l4, velk = (int32_t)sp_in(pv, SP_VEL_LEVEL, 100), mod, G, ens, gain, t[3], dd[3], *line = str_line[p];
-    int32_t jump = 0, slope = 0, ka, kr;
-    uint32_t i, k, n, wd, pcs = 0, on = g->eng == EG_STRINGS;
+    int32_t jump = 0, slope = 0, ka, kr, kd, hold, det, bright, push, pre = 4096, knee = 16384, cut;
+    uint32_t i, k, n, wd, pcs = 0, on = g->eng == EG_STRINGS, split, merge, b, spd;
     int32_t nsum = 0, c0, dc;
-    uint16_t om[12];
+    uint16_t om[2][12];
     if (s->act[0] | s->act[1] | s->act[2] | s->act[3]) s->tail = STR_TAIL;
     else if (!s->tail) { s->nf16 = 0; s->comp = 4096; s->gain = 0; return 0; }
     else s->tail--;
@@ -148,6 +162,14 @@ static int str_render(uint32_t p, int32_t *out)
     l8 = RW_LEVEL[sp_in(pv, SP_E1, 100)];    /* the registers' levels, 1008 = 0 dB */
     l4 = RW_LEVEL[sp_in(pv, SP_E2, 100)];
     ka = (int32_t)RW_RISE[sp_in(pv, SP_L_RISE, 200)]; kr = (int32_t)RW_FALL[sp_in(pv, SP_L_FADE, 200)];
+    kd = (int32_t)RW_FALL[sp_in(pv, SP_L_FALL, 200)];
+    hold = (int32_t)sp_in(pv, SP_L_HOLD, 200);
+    hold = hold >= 200 ? RW_ENV_ONE : hold * (RW_ENV_ONE / 200);
+    det = (int32_t)sp_in(pv, SP_DETUNE, 64);    /* Q8 semitones */
+    split = det != 0;
+    merge = !split && s->split;
+    if (split && !s->split) for (k = 0; k < 12u; k++) s->top[1][k] = s->top[0][k];   /* (they part from where they are: no step) */
+    s->split = (uint8_t)split;
     /* the keys: each one's envelope, then its two registers into the weights of its pitch class's dividers. A level
      * that moved is a step of the sum where the sawtooth stands now: it goes into the slope, spread over the block */
     for (wd = 0; wd < STR_NOTES / 32u; wd++) {
@@ -165,6 +187,12 @@ static int str_render(uint32_t p, int32_t *out)
             } else if (!(q->fl & STR_GATE)) {
                 q->level += (int32_t)(((int64_t)(0 - q->level) * kr) >> 24) - 32;
                 if (q->level < RW_ENV_FLOOR) { q->level = 0; s->act[wd] &= ~(1u << (n & 31u)); }
+            } else if (q->level > hold) {       /* (0.12) held: down to SUSTAIN, as the voices' envelope falls */
+                q->level += (int32_t)(((int64_t)(hold - q->level) * kd) >> 24) - 16;
+                if (q->level <= hold + 64) q->level = hold;
+            } else if (q->level < hold) {       /* (SUSTAIN was turned up under the key) */
+                q->level += ((hold - q->level) >> 4) + 1;
+                if (q->level > hold) q->level = hold;
             }
             a1 = ((q->level >> 9) * (32767 - (((127 - (int32_t)q->vel) * velk * 660) >> 8))) >> 15;
             nsum += a1;
@@ -172,30 +200,35 @@ static int str_render(uint32_t p, int32_t *out)
             q->amp = (int16_t)a1;
             o8 = (n * 43u) >> 9;                /* n / 12 */
             pc = n - o8 * 12u;
-            if (!(pcs >> pc & 1u)) {            /* the first key of this pitch class: its master, its row */
-                uint32_t inc = rw_pitch((int32_t)(60u + pc) * 256 + (tun16[60u + pc] >> 8) + mod) >> 5, o = 0;
+            if (!(pcs >> pc & 1u)) {            /* the first key of this pitch class: its master (its two), its row */
                 pcs |= 1u << pc;
-                om[pc] = 0;
-                for (k = 0; k < STR_OCT; k++) str_wt[pc][k] = 0;
-                if (inc < 4096u) inc = 4096u;
-                if (inc != s->inc[pc]) {
-                    s->inc[pc] = inc;
-                    s->rinv[pc] = 0x80000000u / (inc >> 4);
-                    while (o < STR_OCT - 1u && (inc << o) < 0x30000000u) o++;   /* above ~16 kHz: an octave down, as an organ folds back */
-                    s->omax[pc] = (uint8_t)o;
+                for (b = 0; b <= split; b++) {
+                    uint32_t inc = rw_pitch((int32_t)(60u + pc) * 256 + (tun16[60u + pc] >> 8) + mod + (b ? det : 0)) >> 5, o = 0;
+                    om[b][pc] = 0;
+                    for (k = 0; k < STR_OCT; k++) str_wt[b][pc][k] = 0;
+                    if (inc < 4096u) inc = 4096u;
+                    if (inc != s->inc[b][pc]) {
+                        s->inc[b][pc] = inc;
+                        s->rinv[b][pc] = 0x80000000u / (inc >> 4);
+                        while (o < STR_OCT - 1u && (inc << o) < 0x30000000u) o++;   /* above ~16 kHz: an octave down, as an organ folds back */
+                        s->omax[b][pc] = (uint8_t)o;
+                    }
                 }
             }
             o4 = o8 + 1u;
-            if (o8 > s->omax[pc]) o8 = s->omax[pc];
-            if (o4 > s->omax[pc]) o4 = s->omax[pc];
-            str_wt[pc][o8] += (a1 * l8 * 3) >> 9;   /* a key at full level: 3/4 of a poly voice per register, x 16 */
-            str_wt[pc][o4] += (a1 * l4 * 3) >> 9;
-            om[pc] |= (uint16_t)(1u << o8 | 1u << o4);
+            if (o8 > s->omax[0][pc]) o8 = s->omax[0][pc];
+            if (o4 > s->omax[split][pc]) o4 = s->omax[split][pc];
+            str_wt[0][pc][o8] += (a1 * l8 * 3) >> 9;   /* a key at full level: 3/4 of a poly voice per register, x 16 */
+            str_wt[split][pc][o4] += (a1 * l4 * 3) >> 9;
+            om[0][pc] |= (uint16_t)(1u << o8);
+            om[split][pc] |= (uint16_t)(1u << o4);
             if (da) {
-                uint32_t ph = s->top[pc];
+                uint32_t ph = s->top[0][pc], p4 = s->top[split][pc];
                 jump += (((da * l8 * 3) >> 9) * (((int32_t)((ph << o8) >> 16) - 32768) >> 2)) >> 13;
-                jump += (((da * l4 * 3) >> 9) * (((int32_t)((ph << o4) >> 16) - 32768) >> 2)) >> 13;
+                jump += (((da * l4 * 3) >> 9) * (((int32_t)((p4 << o4) >> 16) - 32768) >> 2)) >> 13;
             }
+            if (merge)                          /* DETUNE back to 0: the 4' steps from its own master's sawtooth to the 8' one's */
+                jump += ((((a1 - da) * l4 * 3) >> 9) * (((int32_t)((s->top[0][pc] << o4) >> 16) - (int32_t)((s->top[1][pc] << o4) >> 16)) >> 2)) >> 13;
         }
     }
     for (i = 1; i < CTL; i++) drop[i] = corr[i] = 0;
@@ -204,15 +237,16 @@ static int str_render(uint32_t p, int32_t *out)
     corr[CTL] = 0;
     /* the dividers: per pitch class one phase; where its highest sounding octave wraps, the lower ones that wrap with
      * it are found by their bits, and the step of them all goes in at once */
+    for (b = 0; b <= split; b++)
     for (k = 0; k < 12u; k++) {
         uint32_t ph, inc, incs, lo = 0, hi = STR_OCT - 1u, o, rinv, mask;
         int32_t suf[STR_OCT], run = 0;
-        if (!(pcs >> k & 1u) || !om[k]) continue;
-        while (!(om[k] >> lo & 1u)) lo++;
-        while (!(om[k] >> hi & 1u)) hi--;
-        inc = s->inc[k]; ph = s->top[k]; rinv = s->rinv[k];
+        if (!(pcs >> k & 1u) || !om[b][k]) continue;
+        while (!(om[b][k] >> lo & 1u)) lo++;
+        while (!(om[b][k] >> hi & 1u)) hi--;
+        inc = s->inc[b][k]; ph = s->top[b][k]; rinv = s->rinv[b][k];
         for (o = hi + 1u; o-- > lo; ) {
-            int32_t w = str_wt[k][o];
+            int32_t w = str_wt[b][k][o];
             run += 2 * w;                       /* a wrap of octave o: a step of twice its weight, with all above it */
             suf[o] = run;
             if (w) slope += (int32_t)(((int64_t)w * (int32_t)(inc << o)) >> 24);   /* the ramp: weight x 2 inc / 2^32, Q7 */
@@ -235,7 +269,7 @@ static int str_render(uint32_t p, int32_t *out)
                 corr[i + 1u] += (int32_t)(((int64_t)S * uu) >> 16);  /* this one: + S (1 - t)^2 / 2 */
             }
         }
-        s->top[k] = ph;
+        s->top[b][k] = ph;
     }
     slope += jump << 3;                         /* (the levels' steps, over CTL = 16 samples, Q7) */
     {   /* the integrator. Sample j of this block is the one before sample j of the phases above (so its correction is
@@ -257,25 +291,42 @@ static int str_render(uint32_t p, int32_t *out)
     }
     /* tone: CUTOFF as the low-pass's corner (the slewed value the voices use), Q11 */
     {
-        int32_t gg = rw_tang(g->cut_sm + 8 * 256);
+        int32_t gg;
+        cut = g->cut_sm + 8 * 256;
+        if (g->lfo_cut) cut = clampi(cut + (int32_t)(((int64_t)g->lfo_val * g->lfo_cut) >> 15), 8 * 256, (254 << 7) + 8 * 256);   /* (0.12) LFO > TONE */
+        gg = rw_tang(cut);
         G = (int32_t)(((uint32_t)gg << 11) / (uint32_t)(4096 + gg));
     }
-    /* the ensemble's three taps: where they are at the end of this block */
-    s->lfo_s += STR_SLOW_INC;
-    s->lfo_f += STR_FAST_INC;
+    /* the ensemble's three taps: where they are at the end of this block. (0.12) ENS SPD: the rates x 1/4 .. 4 */
+    spd = sp_in(pv, SP_DRIFT, 100);
+    {
+        int32_t f = spd == STR_START_DRIFT ? 4096 : rw_db_q12(((int32_t)spd - (int32_t)STR_START_DRIFT) * 48 / 50);
+        s->lfo_s += (uint32_t)(((uint64_t)STR_SLOW_INC * (uint32_t)f) >> 12);
+        s->lfo_f += (uint32_t)(((uint64_t)STR_FAST_INC * (uint32_t)f) >> 12);
+    }
+    {
+        int32_t slow = spd > STR_START_DRIFT ? ((STR_SLOW_Q8 >> 8) * 4096) / rw_db_q12(((int32_t)spd - (int32_t)STR_START_DRIFT) * 24 / 50) : STR_SLOW_Q8 >> 8;
     for (k = 0; k < 3u; k++) {
         uint32_t off = k * 0x55555555u;         /* 120 degrees */
-        int32_t target = STR_BASE_Q8 + ((rw_sin(s->lfo_s + off) * (STR_SLOW_Q8 >> 8)) >> 7)
+        int32_t target = STR_BASE_Q8 + ((rw_sin(s->lfo_s + off) * slow) >> 7)
                        + ((rw_sin(s->lfo_f + off) * (STR_FAST_Q8 >> 8)) >> 7);
         if (!s->d[k]) s->d[k] = target;         /* (the first block) */
         dd[k] = (target - s->d[k]) / (int32_t)CTL;
     }
+    }
     ens = ((int32_t)sp_in(pv, SP_E3, 100) * 127 + 50) / 100;
+    bright = rw_db_q12((int32_t)sp_in(pv, SP_BLEND, 48) - (int32_t)STR_START_BLEND) - 4096;   /* the shelf's gain - 1, Q12; 0: none */
+    if (sp_in(pv, SP_BLEND, 48) == STR_START_BLEND) bright = 0;
+    push = (int32_t)sp_in(pv, SP_PUSH, 96);
+    if (push) {                                 /* K tanh(x g / K): K from 4 (almost straight) at the bottom to 1 from DRIVE 8 dB up */
+        knee = 16384 - (push < 32 ? push : 32) * 384;
+        pre = (int32_t)(((int64_t)rw_db_q12(push) << 12) / knee);
+    }
     /* (0.9.2) SP_LIFT (6 dB) over the other engines' level at the same VOLUME: the keys' sum with its chord
      * compensation left a sound switched to STRINGS that much quieter than as a LEAD or POLY. A stored STRINGS sound
      * had SP_LIFT taken off its VOLUME (rw_store.h) and sounds as it did */
     /* (0.9.3) and what TONE would take from the level, given back (rw_params.h str_tone_q) */
-    gain = (g->gain_q12 * rw_db_q12(SP_LIFT + str_tone_q(sp_in(pv, SP_CUTOFF, 254)))) >> 12;
+    gain = (g->gain_q12 * rw_db_q12(SP_LIFT + str_tone_q(sp_in(pv, SP_CUTOFF, 254)) - str_drive_q((uint32_t)push))) >> 12;
     if (s->gain > 0 && gain > 0) {              /* (a turned knob: a quarter of the way a block, no step) */
         int32_t dg = gain - s->gain;
         if (dg > 7 || dg < -7) gain = s->gain + dg / 4;
@@ -305,6 +356,11 @@ static int str_render(uint32_t p, int32_t *out)
         s->lp2 += ((s->lp1 - s->lp2) * G) >> 11;
         s->hp += (s->lp2 - s->hp) >> 6;
         x = s->lp2 - s->hp;
+        if (bright) {                           /* (0.12) BRIGHT: what is above 3 kHz, more or less of it */
+            s->sh += ((x - s->sh) * 713) >> 11;
+            x += (int32_t)(((int64_t)(x - s->sh) * bright) >> 12);
+        }
+        if (push) x = (rw_tanh(clampi((int32_t)(((int64_t)x * pre) >> 12), -131071, 131071)) * (knee >> 4)) >> 8;   /* DRIVE */
         line[s->w & (STR_DLEN - 1u)] = x;
         for (k = 0; k < 3u; k++) {
             uint32_t pos = (s->w << 8) - (uint32_t)s->d[k], ix = (pos >> 8) & (STR_DLEN - 1u);

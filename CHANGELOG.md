@@ -1,5 +1,32 @@
 # Changelog
 
+## Rick Wright 0.12 - 2026-12-06 (STRINGS: sustain, brightness, drive, ensemble speed, LFO on the tone, detune)
+
+- **Six more values in the STRINGS engine**, each starting where the engine sounded before:
+  SUSTAIN and DECAY (AMP ENV: a held key's level falls to SUSTAIN; it used to stay full), BRIGHT (FILTER +: a
+  shelf above 3 kHz, +-6 dB, beside TONE), DRIVE (FILTER +: a soft stage after the tone filter and before the
+  ensemble, up to 24 dB into it; what it adds to the level is taken off again, measured on a chord of three keys,
+  so it changes the colour more than the level), LFO > TONE (LFO DEST: the sound's LFO, the one of the vibrato,
+  on the tone filter), DETUNE (VOICE: the 4' register up to 25 cents sharp of the 8'; it then has twelve masters
+  of its own) and ENS SPD (OUTPUT: the ensemble's two modulations from a quarter to four times their rate).
+  BRIGHT and DRIVE work once on the engine's signal, not per key; SUSTAIN is one branch of each key's envelope;
+  DETUNE doubles the dividers' work while it is not 0.
+- **STRINGS' sets on the play page**: 1 PLAY (tone, ensemble, release, reverb), 2 SHAPE (attack, sustain,
+  brightness, drive), 3 MOTION (vibrato, ensemble speed, LFO > tone, detune), 4 EFFECTS as before. The registers
+  (8 FT, 4 FT), TOUCH (VEL>AMP), the vibrato's rate and delay and BEND are on the edit pages they always had:
+  ENGINE, FILTER +, LFO, LFO +.
+- STRINGS reads these from bytes of the sound that were another engine's and that it ignored. So a change of
+  ENGINE to STRINGS, the bank's eight STRINGS programs and every STRINGS sound stored by 0.11 and before get the
+  neutral values (`STR_START_*`, `rw_params.h`; the stored ones once, at the first start: new tags RWP5 / RWW4):
+  they sound as they did. An older firmware then shows the user programs as empty.
+- All 58 programs render sample for sample as in 0.11 (every value at its start costs nothing). What does not
+  stay level: DETUNE takes about 1.3 dB (two registers that were phase-locked now add as two sounds); DRIVE on a
+  dark TONE adds loudness with the harmonics it makes (TONE 100, DRIVE full: +8 dB), on a chord of every key it
+  takes 2 dB.
+- The host on Windows has no instruction counter: `RW_PERF=1` times the render with the cycle counter instead
+  (the fastest of 40 runs of 500 renders at the sixth second).
+- The update loader is 0.9.1's byte for byte.
+
 ## Rick Wright 0.11 - 2026-12-06 (FREE loops: the player sets the tempo; the lights)
 
 - **LOOP SET's LENGTH begins with FREE.** With no loop in the session, the transport standing and no MIDI clock

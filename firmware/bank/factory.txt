@@ -13,6 +13,8 @@
 # programs and the ten kits had 24 taken off their LEVEL and sound as they did.
 # (0.9.3) STRINGS gives back the level its TONE takes (rw_params.h, str_tone_q): the eight STRINGS programs had
 # that figure taken off their LEVEL and sound as they did.
+# (0.12) STRINGS reads six more values (rw_params.h, STR_START_*): `ENGINE STRINGS` starts them where the engine
+# sounded before (SUSTAIN full, no DRIVE, BRIGHT flat, no LFO on the tone, no DETUNE, the ensemble at its speed).
 
 # ---- BANK 1 / DAWN: the signature sounds - leads, strings, electric pianos, organs
 

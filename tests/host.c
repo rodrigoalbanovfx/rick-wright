@@ -360,6 +360,14 @@ static void write_wav(void)
  * sloopDX's engines sit at ~1000-1500 here and fit the ISR, so this is the yardstick) */
 static long perf_fd = -1;
 static uint64_t perf_insns, perf_frames;
+#ifdef _MSC_VER                                 /* (0.12) no instruction counter here. RW_PERF=1: at the sixth second (the
+                                                 * script holds its keys there) the render is called 40 x 500 times in a
+                                                 * row, each 500 timed with the cycle counter, the fastest kept: one build
+                                                 * against another on the same computer, not a figure for the chip */
+#include <intrin.h>
+static int tsc_on;
+static uint64_t tsc_best;
+#endif
 static void perf_open(void)
 {
 #ifdef __linux__
@@ -373,6 +381,9 @@ static void perf_open(void)
 }
 static void perf_report(void)
 {
+#ifdef _MSC_VER
+    if (tsc_on && tsc_best) printf("tsc    %llu cycles / sample (the fastest of 40 runs of 500 renders)\n", (unsigned long long)tsc_best);
+#endif
     if (perf_fd >= 0 && perf_frames)
         printf("perf   %llu instructions / sample over %llu frames (sloopDX engines: ~1000-1500)\n",
                (unsigned long long)(perf_insns / perf_frames), (unsigned long long)perf_frames);
@@ -438,6 +449,24 @@ static void platform_poll(void)                 /* one call = one millisecond */
 #ifdef __linux__
         if (perf_fd >= 0) { ioctl(perf_fd, PERF_EVENT_IOC_RESET, 0); ioctl(perf_fd, PERF_EVENT_IOC_ENABLE, 0); }
 #endif
+#ifdef _MSC_VER
+        if (tsc_on) {
+            uint64_t c = __rdtsc();
+            app_audio(blk, HALF_FRAMES);
+            c = __rdtsc() - c;
+            (void)c;
+            if (fm1_ms >= 6000u && !tsc_best) {
+                static int32_t scratch[2u * HALF_FRAMES];
+                uint32_t run, k;
+                for (run = 0; run < 40u; run++) {
+                    uint64_t t0 = __rdtsc();
+                    for (k = 0; k < 500u; k++) { memset(scratch, 0, sizeof scratch); app_audio(scratch, HALF_FRAMES); }
+                    t0 = (__rdtsc() - t0) / (500u * HALF_FRAMES);
+                    if (!tsc_best || t0 < tsc_best) tsc_best = t0;
+                }
+            }
+        } else
+#endif
         app_audio(blk, HALF_FRAMES);
 #ifdef __linux__
         if (perf_fd >= 0) {
@@ -485,6 +514,9 @@ int main(int argc, char **argv)
     if (argc > 3) frame_fps = (uint32_t)atoi(argv[3]);
     perf_open();
     host_trace = getenv("RW_TRACE") != NULL;
+#ifdef _MSC_VER
+    tsc_on = getenv("RW_PERF") != NULL;
+#endif
     host_store_file(0);
     app_main();
     return 0;

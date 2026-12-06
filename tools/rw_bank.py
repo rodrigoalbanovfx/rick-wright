@@ -42,7 +42,7 @@ def params():
     return names, table, eng, lists["ENGINE_NAME"], env
 
 
-def read(path, names, table, eng, engines):
+def read(path, names, table, eng, engines, env):
     progs, cur = [], None
     for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         line = line.rstrip()
@@ -65,12 +65,15 @@ def read(path, names, table, eng, engines):
         cur["set"].add(key)
         if key == "ENGINE":                      # the engine's own three start where that engine starts them
             for i in range(3): cur["v"]["E%d" % (i + 1)] = eng[v][i][1]
+            if engines[v] == "STRINGS":          # (0.12) and what STRINGS reads of the common values (rw_params.h STR_START_*)
+                for k, s in env.items():
+                    if k.startswith("STR_START_"): cur["v"][k[10:]] = s
     return progs
 
 
 def main(src, dst):
     names, table, eng, engines, env = params()
-    progs = read(src, names, table, eng, engines)
+    progs = read(src, names, table, eng, engines, env)
     if len(progs) != env["NFACT"]: sys.exit(f"{src}: {len(progs)} programs, the firmware wants {env['NFACT']}")
     size, nsp = env["SOUND_BYTES"], env["NSP"]
     out = ["/* SPDX-License-Identifier: GPL-3.0-only */", "/* Copyright (C) 2026 Rodrigo Albano */",

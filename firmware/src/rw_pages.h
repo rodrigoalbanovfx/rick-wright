@@ -47,7 +47,10 @@ static const page_t PAGE[NPAGE] = {
 /* the play page's four knobs, per engine. (0.10) Four sets of them a track: ALGORITHM turns through the sets (it
  * stops at the first and the last, so all the way left is always the first), each track remembers its own until the
  * power goes. The first set is what the page had to 0.9; the others bring what the edit pages hold under the hands.
- * Every knob is a value its engine reads: STRINGS has no sustain, drive or detune and DRUMS no swing to offer */
+ * Every knob is a value its engine reads: DRUMS has no swing to offer. (0.12) STRINGS has its sustain, brightness,
+ * drive, ensemble speed, LFO on the tone and detune now, and its sets are the ones first asked for; the registers,
+ * TOUCH, the vibrato's rate and delay and BEND are on the edit pages they always were on (ENGINE, FILTER +, LFO,
+ * LFO +) */
 #define NPERF 4u
 typedef struct { int8_t p; const char *label; } perf_t;
 #define PERF_FX {{SP_ECHO_TIME, "ECHO TIME"}, {SP_ECHO_FB, "FEEDBACK"}, {SP_CHO_MIX, "CHORUS"}, {SP_ROOM_MIX, "REVERB"}}
@@ -57,8 +60,8 @@ static const perf_t PERF[NENGINE][NPERF][4] = {
     [EG_POLY] = {{{SP_CUTOFF, "CUTOFF"}, {SP_RESO, "RESONANCE"}, {SP_L_FADE, "RELEASE"}, {SP_ECHO_MIX, "ECHO"}}, PERF_FILTER, PERF_MOD, PERF_FX},
     [EG_LEAD] = {{{SP_CUTOFF, "CUTOFF"}, {SP_RESO, "RESONANCE"}, {SP_GLIDE, "GLIDE"}, {SP_ECHO_MIX, "ECHO"}}, PERF_FILTER, PERF_MOD, PERF_FX},
     [EG_STRINGS] = {{{SP_CUTOFF, "TONE"}, {SP_E3, "ENSEMBLE"}, {SP_L_FADE, "RELEASE"}, {SP_ROOM_MIX, "REVERB"}},
-                    {{SP_L_RISE, "ATTACK"}, {SP_E1, "8 FT"}, {SP_E2, "4 FT"}, {SP_VEL_LEVEL, "TOUCH"}},
-                    {{SP_LFO_PITCH, "VIBRATO"}, {SP_LFO_RATE, "VIB RATE"}, {SP_LFO_WAIT, "VIB DELAY"}, {SP_BEND, "BEND"}},
+                    {{SP_L_RISE, "ATTACK"}, {SP_L_HOLD, "SUSTAIN"}, {SP_BLEND, "BRIGHTNESS"}, {SP_PUSH, "DRIVE"}},
+                    {{SP_LFO_PITCH, "VIBRATO"}, {SP_DRIFT, "ENS SPEED"}, {SP_LFO_CUT, "LFO > TONE"}, {SP_DETUNE, "DETUNE"}},
                     {{SP_ECHO_MIX, "ECHO"}, {SP_ECHO_TIME, "ECHO TIME"}, {SP_CHO_MIX, "CHORUS"}, {SP_ROOM_TIME, "RVB DECAY"}}},
     [EG_DRUMS] = {{{SP_E2, "TUNE"}, {SP_E3, "DECAY"}, {SP_CUTOFF, "TONE"}, {SP_PUSH, "DRIVE"}},
                   {{SP_E1, "KIT"}, {SP_LEVEL, "VOLUME"}, {SP_CHO_MIX, "CHORUS"}, {SP_ROOM_MIX, "REVERB"}},
@@ -68,7 +71,7 @@ static const perf_t PERF[NENGINE][NPERF][4] = {
 static const char *const PERF_NAME[NENGINE][NPERF] = {   /* (the toast when ALGORITHM turns) */
     [EG_POLY] = {"1 PLAY", "2 FILTER", "3 MODULATION", "4 EFFECTS"},
     [EG_LEAD] = {"1 PLAY", "2 FILTER", "3 MODULATION", "4 EFFECTS"},
-    [EG_STRINGS] = {"1 PLAY", "2 REGISTERS", "3 VIBRATO", "4 EFFECTS"},
+    [EG_STRINGS] = {"1 PLAY", "2 SHAPE", "3 MOTION", "4 EFFECTS"},
     [EG_DRUMS] = {"1 PLAY", "2 KIT", "3 ECHO", "4 ROOM"},
 };
 static uint8_t perf_set[NTRK];                  /* which set each track's play page shows */
