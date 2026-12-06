@@ -63,8 +63,32 @@ def main(path):
     out += table("RW_LFO_WAIT", "uint16_t", [round(5.0 * (v / 127.0) ** 2 * FS / BLK) for v in range(128)], 10)
     out += ["/* equal-power pan: the right side's gain at position i of 128, Q12 (the left reads 128 - i) */"]
     out += table("RW_PAN", "uint16_t", [round(4096 * math.sin(math.pi / 2 * i / 128.0)) for i in range(129)], 10)
+    # the compressor's and the graphs' logarithm: log2(1 + i / 32) and 2^(i / 32)
+    out += ["/* 65536 log2(1 + i / 32); 16384 2^(i / 32) */"]
+    out += table("RW_LOG2", "uint16_t", [min(65535, round(65536 * math.log2(1 + i / 32.0))) for i in range(33)], 11)
+    out += table("RW_EXP2", "uint16_t", [round(16384 * 2.0 ** (i / 32.0)) for i in range(33)], 11)
+    # (0.7) the room's DAMPING: every line of the network has a one-pole low-pass in its loop. What the knob takes off
+    # the treble per SECOND is the calibration the programs were made with (a low-pass of share 1 - v / 128 once per
+    # 0.363 s of travel); a line here comes round every 69 ms on average, so its low-pass is the one whose loss between
+    # 0.4 and 3 times that one's corner is nearest to 0.191 of that one's (least squares in dB)
+    out += ["/* the room's low-pass share per frame for DAMPING 0 .. 127, Q15 */"]
+    out += table("RW_ROOM_DAMP", "uint16_t", [room_damp(v) for v in range(128)], 10)
     Path(path).write_text("\n".join(out) + "\n")
     print("tables:", path)
+
+
+def lp_db(c, f):
+    w = 2 * math.pi * f / FS
+    return 10 * math.log10(c * c / (1 - 2 * (1 - c) * math.cos(w) + (1 - c) ** 2))
+
+
+def room_damp(v, share=3058.5 / 15995.0):
+    if v == 0: return 32768 - 1
+    fc = -math.log(v / 128.0) * FS / (2 * math.pi)     # that low-pass's corner; the fit is around it, 0.4 .. 3 x
+    fs = [min(10000.0, max(400.0, fc * 0.4 * 7.5 ** (i / 7.0))) for i in range(8)]
+    want = [share * lp_db(1 - v / 128.0, f) for f in fs]
+    best = min(range(200, 32768, 8), key=lambda q: sum((lp_db(q / 32768.0, f) - t) ** 2 for f, t in zip(fs, want)))
+    return best
 
 
 if __name__ == "__main__":

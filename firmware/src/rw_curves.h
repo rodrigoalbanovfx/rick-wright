@@ -4,7 +4,7 @@
  * the envelope with its real times and sustain, the filter's response at its cutoff and resonance, the LFO's wave at
  * its rate, the glide, the oscillators' sum, the strings' registers and ensemble, the drive's transfer curve, the
  * echo's repeats and the reverb's decay. Small, and drawn from the same tables and formulas the engine uses
- * (rw_poly.h, rw_dsp.h, obv_fx.h, rw_strings.h, rw_lead.h: Copyright (C) 2026 zvenson / Rodrigo Albano as marked there):
+ * (rw_poly.h, rw_dsp.h, rw_fx.h, rw_strings.h, rw_lead.h):
  *
  *   envelope    RC segments as rw_env_run's (the attack aims at 1 3/8 and stops at 1). A segment's width is
  *               1 + k log2(1 + t / 8 ms) pixels: 1 ms and 10 s both fit, a doubling of the time is the same step
@@ -67,7 +67,7 @@ static const uint16_t CU_RISE[9] = {0, 56, 102, 141, 173, 200, 222, 241, 256};  
 static const uint16_t CU_FALL[9] = {0, 84, 142, 182, 209, 228, 241, 250, 256};   /* 1 - e^-3u, ending at 1 */
 static int32_t cu_tw(uint32_t t_x10, int32_t k_q8)   /* a time's width: 1 + k log2(1 + t / 8 ms) pixels */
 {
-    return 1 + (int32_t)(((int64_t)(log2_q16(80u + t_x10) - log2_q16(80u)) * k_q8) >> 24);
+    return 1 + (int32_t)(((int64_t)(rw_log2(80u + t_x10) - rw_log2(80u)) * k_q8) >> 24);
 }
 static int32_t cu_seg(int32_t x, int32_t w, int32_t from, int32_t to, const uint16_t *shape, uint16_t c)
 {
@@ -95,13 +95,13 @@ static int32_t cu_ladd(int32_t a, int32_t b)    /* log2(2^a + 2^b), Q16 */
 {
     int32_t hi = a > b ? a : b, d = a > b ? a - b : b - a;
     if (d >= (14 << 16)) return hi;
-    return hi + log2_q16(16384u + (uint32_t)exp2_q14(-d)) - (14 << 16);
+    return hi + rw_log2(16384u + (uint32_t)rw_exp2(-d)) - (14 << 16);
 }
 static int32_t cu_log2_64(uint64_t x)           /* log2(x), Q16 */
 {
     int32_t sh = 0;
     while (x >> 31) { x >>= 1; sh++; }
-    return log2_q16(x ? (uint32_t)x : 1u) + (sh << 16);
+    return rw_log2(x ? (uint32_t)x : 1u) + (sh << 16);
 }
 enum { CU_SVF, CU_LADDER };
 /* log2 |H|^2 (Q16) at u = log2(f / fc) (Q16). The two-pole: k_q12 = 1/Q as the engine's reso_k (2.0 = no resonance),
@@ -111,16 +111,16 @@ static int32_t cu_h2(int32_t u, int32_t model, int32_t k, uint32_t type, int32_t
     int32_t lw2, w2, d1, la, lb, lden;
     u = clampi(u, -(6 << 16), 6 << 16);
     lw2 = 2 * u;
-    w2 = exp2_q14(lw2);                         /* (f / fc)^2, Q14 */
+    w2 = rw_exp2(lw2);                         /* (f / fc)^2, Q14 */
     d1 = w2 > 16384 ? w2 - 16384 : 16384 - w2;
-    la = 2 * (log2_q16(d1 ? (uint32_t)d1 : 1u) - (14 << 16));   /* (1 - w^2)^2 */
+    la = 2 * (rw_log2(d1 ? (uint32_t)d1 : 1u) - (14 << 16));   /* (1 - w^2)^2 */
     if (model == CU_LADDER) {                   /* (1 + k/2)^2 / |(1 + jw)^4 + k|^2 */
         int64_t w4 = ((int64_t)w2 * w2) >> 14, re = 16384 - 6 * (int64_t)w2 + w4 + (int64_t)k * 16;
         int32_t lre = 2 * (cu_log2_64((uint64_t)(re < 0 ? -re : re)) - (14 << 16)), lim = (4 << 16) + lw2 + la;
-        return 2 * (log2_q16(1024u + (uint32_t)k / 2u) - (10 << 16)) - cu_ladd(lre, lim);
+        return 2 * (rw_log2(1024u + (uint32_t)k / 2u) - (10 << 16)) - cu_ladd(lre, lim);
     }
     if (k < 40) k = 40;                         /* (self-oscillation: a peak of 40 dB is tall enough) */
-    lb = 2 * (log2_q16((uint32_t)k) - (12 << 16)) + lw2;   /* (k w)^2 */
+    lb = 2 * (rw_log2((uint32_t)k) - (12 << 16)) + lw2;   /* (k w)^2 */
     lden = cu_ladd(la, lb);
     switch (type) {
     case F_HP12: return 2 * lw2 - lden;
@@ -138,7 +138,7 @@ static int32_t cu_h2(int32_t u, int32_t model, int32_t k, uint32_t type, int32_t
 }
 static void cu_filter(int32_t x, int32_t w, uint32_t cut, int32_t model, int32_t k, uint32_t type, int32_t morph, uint16_t c)
 {
-    int32_t fc = log2_q16(CUT_HZ[cut > 136u ? 136u : cut]) - log2_q16(20u), i, y0 = CU_YB - 36 * CU_H / 60;
+    int32_t fc = rw_log2(CUT_HZ[cut > 136u ? 136u : cut]) - rw_log2(20u), i, y0 = CU_YB - 36 * CU_H / 60;
     cu_floor(x, w);
     cu_dots_h(x, w, y0, RW_RULE);
     cu_start();
@@ -219,13 +219,8 @@ enum { CU_X_VOICE, CU_X_OVERDRIVE, CU_X_DIST, CU_X_FUZZ, CU_X_CRUSH };
 static int32_t cu_xfer_y(int32_t kind, int32_t in, int32_t gain_q8)   /* in, out: Q15 */
 {
     int32_t x = (in * gain_q8) >> 8;
-    switch (kind) {
-    case CU_X_VOICE: return softclip((x * 85) >> 8) * 3;   /* obv_dsp.h sat_in: the voice's input stage */
-    case CU_X_DIST: return x > 0 ? softclip(x * 8 / 5) : (softclip(x * 7 / 10) * 4) / 5;
-    case CU_X_FUZZ: return clampi(x * 40, -32767, 32767);
-    case CU_X_CRUSH: return softclip(x) * 8 / 32768 * 4096;
-    default: return softclip(x);
-    }
+    if (kind == CU_X_VOICE) return rw_into_filter(x);   /* rw_dsp.h: the voice's mixer into its filter */
+    return rw_drive_curve(kind == CU_X_DIST ? DV_DIST : kind == CU_X_FUZZ ? DV_FUZZ : kind == CU_X_CRUSH ? DV_CRUSH : DV_OVERDRIVE, x);   /* rw_fx.h */
 }
 static void cu_xfer(int32_t x, int32_t w, int32_t kind, int32_t gain_q8, uint16_t c)
 {
@@ -254,7 +249,7 @@ static void cu_wave(int32_t x, int32_t w, const uint8_t *pv, uint32_t eng, uint3
 {
     int32_t i, mid = CU_YB - CU_H / 2, l1 = (pv[P_O1_LVL] * pv[P_O1_LVL]) >> 7, l2 = (pv[P_O2_LVL] * pv[P_O2_LVL]) >> 7;
     int32_t ln = (pv[P_NOISE] * pv[P_NOISE]) >> 7, l3 = eng == ENG_LEAD ? (pv[P_X1] * pv[P_X1]) >> 7 : 0, prev = 0;
-    uint32_t ratio = (uint32_t)exp2_q14(((int32_t)pv[P_O2_SEMI] - 24) * 65536 / 12);   /* OSC 2 against OSC 1, Q14 */
+    uint32_t ratio = (uint32_t)rw_exp2(((int32_t)pv[P_O2_SEMI] - 24) * 65536 / 12);   /* OSC 2 against OSC 1, Q14 */
     cu_dots_h(x, w, mid, RW_RULE);
     cu_start();
     for (i = 0; i < w; i++) {
@@ -353,7 +348,7 @@ static void cu_echo(int32_t x, int32_t w, uint32_t div, uint32_t fb, uint32_t qu
 {
     uint32_t t = quarter_ms * DDIV_NUM[div % NDDIV] / DDIV_DEN[div % NDDIV], n;
     int32_t lvl = 32768, fbq = (int32_t)fb * 250;
-    if (t > 743u) t = 743u;                     /* (the line's length, obv_fx.h DLY_MAX) */
+    if (t > 743u) t = 743u;                     /* (the tape's length, rw_fx.h RW_ECHO_N) */
     if (t < 2u) t = 2u;
     cu_floor(x, w);
     cv_rect(x, CU_YB - CU_H, 2, CU_H + 1, RW_CREAM);   /* the dry hit */
@@ -369,8 +364,8 @@ static void cu_reverb(int32_t x, int32_t w, uint32_t size, uint32_t damp, uint32
 {
     int32_t decay = 12000 + (((int32_t)size * (int32_t)size * 19500) >> 14), dk = 32768 - (int32_t)damp * (int32_t)damp * 2;
     int32_t a = 32768 - dk, den = 32768 - ((a * 55181) >> 15) + ((a * a) >> 15);   /* the one-pole at 4 kHz: 1 - 2a cos + a^2 */
-    int32_t lg = 4 * (log2_q16((uint32_t)decay) - (15 << 16));                    /* per loop, log2 of the amplitude */
-    int32_t lgh = lg + log2_q16((uint32_t)((dk * (int64_t)dk) >> 15) + 1u) - log2_q16((uint32_t)(den > 0 ? den : 1));
+    int32_t lg = 4 * (rw_log2((uint32_t)decay) - (15 << 16));                    /* per loop, log2 of the amplitude */
+    int32_t lgh = lg + rw_log2((uint32_t)((dk * (int64_t)dk) >> 15) + 1u) - rw_log2((uint32_t)(den > 0 ? den : 1));
     int32_t p0 = 1 + (int32_t)((1u + pre * 41u) * 1000u / 44100u) * w / 4000, i, pass, per = 4000 * 4096 / (w * 725);   /* loops per pixel, Q12 */
     cu_floor(x, w);
     cv_rect(x, CU_YB - CU_H, 1, CU_H + 1, RW_CREAM);   /* the dry hit, then PREDELAY */
@@ -379,7 +374,7 @@ static void cu_reverb(int32_t x, int32_t w, uint32_t size, uint32_t damp, uint32
         cu_start();
         for (i = p0; i < w; i += 2) {           /* 4 s across w, 0.725 s a loop */
             int32_t e = (int32_t)(((int64_t)l * ((i - p0) * per)) >> 12);
-            cu_to(x + i, CU_YB - ((exp2_q14(e) * (CU_H - 2)) >> 14), pass ? c : RW_RULE);
+            cu_to(x + i, CU_YB - ((rw_exp2(e) * (CU_H - 2)) >> 14), pass ? c : RW_RULE);
         }
     }
 }
@@ -424,7 +419,7 @@ static void cu_drums(const uint8_t *pv, uint32_t drum, uint16_t c)
     if (d->tl) {
         cu_start();
         for (i = 0; i < w; i += 2) {            /* 200 ms across: e^(-t / tau) = 2^(-1.4427 t / tau) */
-            int32_t e = exp2_q14(-(int32_t)((uint32_t)i * 200u * 94548u / ((uint32_t)w * tau_p)));
+            int32_t e = rw_exp2(-(int32_t)((uint32_t)i * 200u * 94548u / ((uint32_t)w * tau_p)));
             cu_to(x0 + i, CU_YB - 2 - clampi((int32_t)d->sweep * e >> 14, 0, 36) * (CU_H - 4) / 36, c);
         }
     }
@@ -438,7 +433,7 @@ static void cu_drums(const uint8_t *pv, uint32_t drum, uint16_t c)
         cu_start();
         for (i = 0; i < w; i += 2) {
             uint32_t t = (uint32_t)i * 1500u / (uint32_t)w;
-            int32_t a = t < rise ? (int32_t)(t * 16384u / rise) : exp2_q14(-(int32_t)(((t - rise) * 94548u) / tau));
+            int32_t a = t < rise ? (int32_t)(t * 16384u / rise) : rw_exp2(-(int32_t)(((t - rise) * 94548u) / tau));
             cu_to(x0 + i, CU_YB - ((a * top) >> 14) * CU_H / 127, col[j]);
         }
     }

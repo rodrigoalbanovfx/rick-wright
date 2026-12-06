@@ -19,6 +19,7 @@
 #include "rw_tables.h"
 
 static inline int32_t rw_lim(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+#define clampi rw_lim                           /* (the instrument's shell still writes it so, until 0.8) */
 
 /* 32767 tanh(x / 32768) */
 static inline __attribute__((always_inline)) int32_t rw_tanh(int32_t x)
@@ -42,6 +43,7 @@ static inline __attribute__((always_inline)) int32_t rw_knee(int32_t x)
 }
 
 static inline uint32_t rw_noise(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 16; }   /* 0 .. 65535 */
+static inline uint32_t rw_rand(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }     /* 24 bits, for a choice (x % n) */
 
 /* Q8 semitones (0 = MIDI note 0) -> the phase step per frame */
 static inline uint32_t rw_pitch(int32_t p8)

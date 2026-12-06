@@ -420,9 +420,12 @@ static void app_main(void);
 /* (Rick Wright) the audio interrupt timed as a whole, TIMER4 ticks (hal/fm1_time.h): from its entry to the half's
  * acknowledge. au_xrun: it took longer than the half it was filling plays (the DMA is already reading it: an
  * underrun). au_late: it began more than 1.25 halves after the one before (held off by a masked section or a
- * higher interrupt; a flash erase does this by design). The app shows them (obervave.c draw_meter). */
+ * higher interrupt; a flash erase does this by design). The app shows them (obervave.c draw_meter).
+ * (Rick Wright 0.7) au_sounding: the app says whether its last half held sound. A late start is counted only then
+ * (the settings are written to flash in silence, with the interrupts off: late starts by design, never heard), and a
+ * half that began late and ended after its deadline (the lateness + its own time > one half) is an underrun too. */
 #define AU_HALF_TICKS (HALF_FRAMES * (1000000u * FM1_TICKS_PER_US / 100u) / (FS / 100u))   /* 139,319 */
-static volatile uint32_t au_isr_us, au_isr_max, au_xrun, au_late;
+static volatile uint32_t au_isr_us, au_isr_max, au_xrun, au_late, au_sounding;
 static uint32_t au_t_prev, au_seen;
 static void au_meter_reset(void) { au_isr_max = au_xrun = au_late = 0; }
 #define AU_XRUN au_xrun
@@ -437,8 +440,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
         int32_t *o = &abuf[fm1_audio_free_half() * HALF_WORDS];
-        uint32_t i, b, au_t0 = fm1_ticks(), au_d;
-        if (au_seen && (uint32_t)(au_t0 - au_t_prev) > AU_HALF_TICKS + AU_HALF_TICKS / 4u) au_late++;
+        uint32_t i, b, au_t0 = fm1_ticks(), au_d, au_gap = au_seen ? (uint32_t)(au_t0 - au_t_prev) : 0, au_was = au_sounding;
+        uint32_t au_by = au_gap > AU_HALF_TICKS ? au_gap - AU_HALF_TICKS : 0;   /* how late it began, against the one before */
+        if (au_was && au_gap > AU_HALF_TICKS + AU_HALF_TICKS / 4u) au_late++;
         au_t_prev = au_t0; au_seen = 1;
         for (i = 0; i < HALF_WORDS; i++)
             o[i] = 0;
@@ -455,7 +459,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         au_d = fm1_ticks() - au_t0;
         au_isr_us = au_d / FM1_TICKS_PER_US;
         if (au_isr_us > au_isr_max) au_isr_max = au_isr_us;
-        if (au_d > AU_HALF_TICKS) au_xrun++;
+        if (au_d > AU_HALF_TICKS || ((au_was || au_sounding) && au_by < 8u * AU_HALF_TICKS && au_by + au_d > AU_HALF_TICKS)) au_xrun++;
         fm1_audio_ack_half();
     }
     in_audio = 0;

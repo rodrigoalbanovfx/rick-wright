@@ -4,8 +4,9 @@
  * Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05 (0.1): the render meter (rolling maximum,
  * deadline misses, percent of the block; GLOBAL page), one engine per track (obv_engine.h, rw_lead.h, rw_strings.h),
  * the ENGINE page, new storage tags, the name on screen. What follows is OberVave's own description, still true of
- * everything not listed here. 0.6: the voices are Rick Wright's own (rw_dsp.h, rw_poly.h); obv_dsp.h is down to what
- * the effects, STRINGS and DRUMS still read, obv_engine.h to the note events, the arpeggiator and the mixer. */
+ * everything not listed here. 0.6: the voices are Rick Wright's own (rw_dsp.h, rw_poly.h), obv_engine.h is down to
+ * the note events, the arpeggiator and the mixer. 0.7: the effects, the output's limiter and the master are Rick Wright's
+ * own (rw_fx.h); obv_dsp.h and obv_fx.h are gone (the two lines about them below describe what was). */
 /* OberVave 3.3: an analog-style polysynth for the M-VAVE FM-1 (and the SMK-37) in the spirit of the classic American
  * poly synths of 1979-84. Four tracks, each with its own sound, arpeggiator and sequence, sharing the eight voices; a
  * mixer (level, pan, four effect sends, mute, solo) with a MASTER (DJ filter, drive, compressor); the tracks start and
@@ -29,9 +30,8 @@ static void midi_rt(uint32_t st);
 #define LCD_MIRROR 1                            /* (lcd.c: what is painted also goes to FM-1 Mirror – obv_mirror.h) */
 #include "platform.c"
 #include "obv_mirror.h"
-#include "obv_dsp.h"
+#include "obv_tables.h"
 #include "obv_params.h"
-#include "obv_fx.h"
 #include "obv_engine.h"
 #include "obv_seq.h"
 #include "obv_patches.h"
@@ -69,6 +69,9 @@ static void app_audio(int32_t *out, uint32_t n)
     uint32_t t0 = MT_T0(), us;
 #endif
     engine_audio(out, n);
+#ifndef OBV_HOST
+    au_sounding = eng_sounding;                 /* (0.7) for the interrupt's meter: late starts in silence are the flash's */
+#endif
 #ifdef MT_T0
     us = MT_US(t0);
     if (mt_reset) { mt_reset = 0; mt_peak = mt_over = mt_near = 0; w_max = w_prev = w_sum = w_n = 0; au_meter_reset(); }
@@ -749,7 +752,7 @@ static void set_param(uint32_t p, int32_t v) { set_param_in(ed_patch(p), p, v); 
 
 /* REC: a new sound within useful ranges */
 static uint32_t rnd;
-static uint32_t rn(uint32_t lo, uint32_t hi) { return lo + xorshift(&rnd) % (hi - lo + 1u); }
+static uint32_t rn(uint32_t lo, uint32_t hi) { return lo + rw_rand(&rnd) % (hi - lo + 1u); }
 static void randomize(void)
 {
     uint32_t i, r;
@@ -940,15 +943,45 @@ static uint32_t ui_knob_t, ui_knob_k;           /* (0.4) a knob turned: when (| 
 
 /* the play page (HOME): four knobs per engine, as the design's cards */
 typedef struct { int8_t p; const char *label; } perf_t;
+/* (0.7) the four the player reaches for, per engine. POLY's fourth is the echo or the reverb, whichever the program
+ * has more of; a program may put its own in a place (PERF_OWN, by its name: it follows the program where it is saved) */
 static const perf_t PERF[NENGINE][4] = {
-    [ENG_CLASSIC] = {{P_AA, "ATTACK"}, {P_AR, "RELEASE"}, {P_CUTOFF, "CUTOFF"}, {P_O2_FINE, "DETUNE"}},
-    [ENG_LEAD] = {{P_CUTOFF, "CUTOFF"}, {P_RESO, "RESONANCE"}, {P_GLIDE, "GLIDE"}, {P_DRIVE, "DRIVE"}},
-    [ENG_STRINGS] = {{P_AA, "ATTACK"}, {P_AR, "RELEASE"}, {P_CUTOFF, "TONE"}, {P_X3, "ENSEMBLE"}},
-    [ENG_DRUMS] = {{P_X1, "KIT"}, {P_X2, "TUNE"}, {P_X3, "DECAY"}, {P_CUTOFF, "TONE"}},   /* (0.5) */
+    [ENG_CLASSIC] = {{P_CUTOFF, "CUTOFF"}, {P_RESO, "RESONANCE"}, {P_AR, "RELEASE"}, {P_DLY_MIX, "ECHO"}},
+    [ENG_LEAD] = {{P_CUTOFF, "CUTOFF"}, {P_RESO, "RESONANCE"}, {P_GLIDE, "GLIDE"}, {P_DLY_MIX, "ECHO"}},
+    [ENG_STRINGS] = {{P_CUTOFF, "TONE"}, {P_X3, "ENSEMBLE"}, {P_AR, "RELEASE"}, {P_REV_MIX, "REVERB"}},
+    [ENG_DRUMS] = {{P_X2, "TUNE"}, {P_X3, "DECAY"}, {P_CUTOFF, "TONE"}, {P_DRIVE, "DRIVE"}},   /* (the kit: EDIT's first page) */
 };
+static const struct { const char *name; uint8_t knob; perf_t to; } PERF_OWN[] = {
+    {"HIGH HOPES", 1, {P_XMOD, "X-MOD"}},       /* the bell's clang */
+    {"SHINE ON", 1, {P_LFO_PITCH, "VIBRATO"}},
+};
+static perf_t perf_of(uint32_t k)               /* knob k of the play page, for the track the panel is on */
+{
+    static uint8_t rev4[NTRK];                  /* POLY's fourth is the reverb (chosen while the program is as loaded) */
+    uint32_t t = seq_trk % NTRK, eng, i, j;
+    const uint8_t *v = live_p[t].v;
+    perf_t r;
+    eng = patch_engine(v); k &= 3u;
+    r = PERF[eng][k];
+    if (eng == ENG_CLASSIC && k == 3u) {
+        if (!trk_edited[t]) rev4[t] = v[P_REV_MIX] > v[P_DLY_MIX];
+        if (rev4[t]) { r.p = P_REV_MIX; r.label = "REVERB"; }
+    }
+    for (i = 0; i < sizeof PERF_OWN / sizeof PERF_OWN[0]; i++) {
+        if (PERF_OWN[i].knob != k) continue;
+        for (j = 0; j < PATCH_NAME; j++) {
+            uint8_t c = v[NPARAM + j], w = (uint8_t)PERF_OWN[i].name[j];
+            if (!w) break;
+            if (c != w) { j = 99; break; }
+        }
+        if (j < PATCH_NAME && (v[NPARAM + j] == 0u || v[NPARAM + j] == ' ')) r = PERF_OWN[i].to;
+        else if (j == PATCH_NAME) r = PERF_OWN[i].to;
+    }
+    return r;
+}
 static int32_t page_param(uint32_t pg, uint32_t k)   /* knob k of page pg: its parameter, -1 none */
 {
-    if (pg == PG_PERFORM) return PERF[patch_engine(ed_patch(0)->v)][k & 3u].p;
+    if (pg == PG_PERFORM) return perf_of(k).p;
     return pg < NPAGE ? PAGE[pg].p[k & 3u] : -1;
 }
 
@@ -1386,7 +1419,7 @@ static void draw_main(void)
             } else if (p >= 0) {
                 const uint8_t *v = ed_patch((uint32_t)p)->v;
                 k[i].present = 1;
-                k[i].label = page == PG_PERFORM ? PERF[eng][i].label : param_label(v, (uint32_t)p);
+                k[i].label = page == PG_PERFORM ? perf_of(i).label : param_label(v, (uint32_t)p);
                 if (page == PG_PERFORM && (eng == ENG_STRINGS || eng == ENG_DRUMS) && p == P_CUTOFF) { fmt_u(k[i].value, (v[p] * 100u + 63u) / 127u); k[i].unit[0] = '%'; k[i].unit[1] = 0; }
                 else if (patch_engine(v) == ENG_DRUMS && p == P_X1) scat(k[i].value, DR_KIT_NAME[dr_kit(v)]);   /* (0.5) the kit by name */
                 else if (patch_engine(v) == ENG_DRUMS && p == P_X2) {   /* TUNE: semitones, to a tenth */
@@ -2733,6 +2766,12 @@ static void app_main(void)
     for (;;) {
         uint32_t rel, b, lit = 0, base = (uint32_t)(KEY0 + 12 * set.oct), np = page;
         int32_t e;
+#ifdef OBV_HOST                                 /* (the host's scripts: 'set <n> <value>', the mixer's master and drive send) */
+    if (host_set_at < 9u) {
+        uint8_t *f[9] = {&set.m_vol, &set.m_dj, &set.m_drive, &set.m_comp, &set.dv_type, &set.dv_amt, &set.dv_tone, &set.dv_mix, &set.mix_drv[0]};
+        *f[host_set_at] = host_set_to; host_set_at = 99u; mix_apply();
+    }
+#endif
         if (mirror_poll()) {                    /* FM-1 Mirror opened (or rows were lost): everything drawn again */
             lcd_fill(0, 0, 240, 240, C_PANEL);
             dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; ui_fresh = 1;

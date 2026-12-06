@@ -1,5 +1,37 @@
 # Changelog
 
+## Rick Wright 0.7 - 2026-12-06 (phase 3B: its own effects and master)
+
+- **The effects and the master are Rick Wright's own designs** (`firmware/src/rw_fx.h`, new): a bucket-brigade
+  style chorus (two taps a quarter of the sweep apart); a two-track tape echo (the repeats cross from side to side;
+  in the loop TONE's low-pass, a 20 Hz high-pass, the tape's soft saturation, wow and flutter; a new TIME is reached
+  as a motor reaches a new speed); a **room reverb** in place of the plate (pre-delay, four all-passes, a network of
+  eight delay lines that feed each other, two of them swaying; its decay per second, treble loss and level matched
+  to the old plate's by measurement, so a program keeps the size of its room, but its grain is a different one:
+  listen); the **drive send** with four new characters (OVERDRIVE a tanh, DIST a tanh worked off its centre, FUZZ a
+  square, CRUSH 31 steps and held samples), AMOUNT 1 .. 32 x in equal steps of level, TONE 300 Hz .. 14 kHz in
+  equal steps of pitch; and a new **master**: the DJ filter (15 kHz .. 60 Hz low-pass, 20 Hz .. 4 kHz high-pass, a
+  soft 12 dB corner without a peak), DRIVE (1 .. 8 x into a tanh, the level taken back by the square root), COMP (a
+  4 : 1 compressor, the knob moves the threshold from -6 to -24 dB, rounded corner, 1.5 ms / 90 ms, half of what it
+  takes given back), VOLUME, and a ceiling (straight to 0.75, a parabola to full scale). A mixer's DRIVE, DJ filter
+  and COMP settings therefore sound different from 0.6's; at their defaults (off) nothing changes.
+  OberVave's `obv_fx.h` and the rest of its `obv_dsp.h` are deleted; STRINGS and DRUMS stand on `rw_dsp.h`.
+  Kept from OberVave until 0.8, so the programs keep their effects: the knob laws of chorus, echo and reverb (which
+  value means which rate, time, feedback, corner, decay and level).
+- **A look-ahead limiter at the output** (new), after the effects and before the master: it sees a peak 1.1 ms
+  before it leaves, has the gain down by then and lets go in 80 ms; both sides under one gain. Its ceiling is where
+  program 5's own peaks stand (-4.9 dBFS), the level the bank is balanced to, so no program peaks above that any
+  more, and a program with a tall peak (a struck note, a kit, an echo on top of the note) no longer has to be quieter
+  all the time. The bank's loudness is balanced again around it (A-weighted, to program 5's level).
+- **The play page's four knobs** per engine: POLY cutoff, resonance, release, and the echo or the reverb (whichever
+  the program has more of); LEAD cutoff, resonance, glide, echo; STRINGS tone, ensemble, release, reverb; DRUMS
+  tune, decay, tone, drive (new: the kit through a soft stage). A program can put its own parameter in a place
+  (HIGH HOPES: X-MOD; SHINE ON: vibrato).
+- The render meter: LATE counts a late start only while sound is rendered (the settings are written to flash in
+  silence with the interrupts off: late starts by design, never heard), and MISS also counts a block that began late
+  and ended after its deadline.
+- The mixer skips what is closed (a send at zero, the drive send with nothing sent, VOLUME's boost at 100 or less).
+
 ## Rick Wright 0.6 - 2026-12-05 (phase 3A: its own POLY engine)
 
 - **The POLY and LEAD voices are Rick Wright's own code.** `rw_dsp.h` (new): a phase-counter oscillator read as

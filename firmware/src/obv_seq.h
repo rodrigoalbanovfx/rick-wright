@@ -342,7 +342,7 @@ static void seq_tick(void)
             s = seq_step(t, r->step);
             seq_auto(t, r->step);
             TRACE('T', t, r->step * 1000000u + (s->note[0] ? (uint32_t)s->note[0] * 1000u : 0u) + (s->note[1] ? 900u : 0u) + (s->gate >= GATE_TIE ? 1u : 0u));
-            r->play = s->note[0] && !(s->ratch & STEP_OFF) && (s->chance >= 100u || xorshift(&rnd_state) % 100u < s->chance);
+            r->play = s->note[0] && !(s->ratch & STEP_OFF) && (s->chance >= 100u || rw_rand(&rnd_state) % 100u < s->chance);
             r->wait = NO_WAIT;
             r->on_at = 0;
             if (r->play && s->nudge) {          /* later in the step: the old notes go (a late one at its end), the new ones when it is time */

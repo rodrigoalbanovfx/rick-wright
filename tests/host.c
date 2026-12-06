@@ -225,6 +225,7 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)
     mq_r++;
     return 1;
 }
+static int32_t host_gr[4] = {65536, 65536, 65536, 65536};   /* (0.7) [0]: the smallest gain the output's limiter used, Q16 */
 static int32_t host_pre_pk[4];                  /* (Rick Wright 0.3) each track's largest level before its output stage (obv_engine.h trk_sat) */
 static void midi_send(uint32_t st, uint32_t d1, uint32_t d2) { printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2); }
 
@@ -243,7 +244,9 @@ typedef struct { uint32_t t, keys; int btn; uint8_t st, d1, d2; int8_t enc, encn
  * P hit at velocity V, V 0 = let go), "T fader F V" (0..127), "T wheel W RAW" (0 pitch, 1 mod; raw ADC 0..1023),
  * "T xkey K V" (keybed key K 0..36 at V, 0 = let go: the outer keys 0..4, 32..36), "T dump" (pads and state);
  * any build: "T shot" (the screen at T -> OUT-T.ppm) */
-enum { HS_NONE, HS_VEL, HS_PAD, HS_FADER, HS_WHEEL, HS_XKEY, HS_DUMP, HS_SHOT, HS_CHECK };
+static uint32_t host_set_at = 99u;              /* (0.7) a mixer setting the script asks for: obervave.c's idle takes it */
+static uint8_t host_set_to;
+enum { HS_NONE, HS_VEL, HS_PAD, HS_FADER, HS_WHEEL, HS_XKEY, HS_DUMP, HS_SHOT, HS_CHECK, HS_SET };
 static const host_ev_t SCRIPT0[] = {
     {200, 1u << 7, -1, 0, 0, 0, -1, 0},                         /* C4 */
     {700, 1u << 7 | 1u << 11 | 1u << 14, -1, 0, 0, 0, -1, 0},   /* + E4 G4: a chord */
@@ -281,6 +284,7 @@ static void read_script(const char *path)
         else if (!strcmp(what, "fader")) { sscanf(line, "%*u %*s %u %u", &a, &b); e.smk = HS_FADER; e.sa = (uint8_t)a; e.sb = (uint16_t)b; }
         else if (!strcmp(what, "wheel")) { sscanf(line, "%*u %*s %u %u", &a, &b); e.smk = HS_WHEEL; e.sa = (uint8_t)a; e.sb = (uint16_t)b; }
         else if (!strcmp(what, "xkey")) { sscanf(line, "%*u %*s %u %u", &a, &b); e.smk = HS_XKEY; e.sa = (uint8_t)a; e.sb = (uint16_t)b; }
+        else if (!strcmp(what, "set")) { sscanf(line, "%*u %*s %u %u", &a, &b); e.smk = HS_SET; e.sa = (uint8_t)a; e.sb = (uint16_t)b; }   /* (0.7) a mixer setting: 0-3 MASTER volume, DJ, drive, comp; 4-7 the drive send's type, amount, tone, mix; 8 track 1's drive send */
         else if (!strcmp(what, "dump")) e.smk = HS_DUMP;
         else if (!strcmp(what, "check")) e.smk = HS_CHECK;   /* (SMK: KNOB BANK pressed / let go: the panel check) */
         else if (!strcmp(what, "shot")) e.smk = HS_SHOT;   /* (any board: the screen now -> OUT-<ms>.ppm) */
@@ -335,6 +339,7 @@ static void write_wav(void)
     fclose(f);
     printf("sound  -> %s (%u frames)\n", name, wav_n);
     printf("trkpre %d %d %d %d\n", host_pre_pk[0], host_pre_pk[1], host_pre_pk[2], host_pre_pk[3]);   /* (Rick Wright 0.3) */
+    printf("trkgr %d %d %d %d\n", host_gr[0], host_gr[1], host_gr[2], host_gr[3]);   /* (0.7) [0]: the smallest gain the output's limiter used, Q16 */
 }
 
 /* OBV_PERF=1: the instructions the renders take, per sample (Linux perf counter; the chip runs other code, but
@@ -370,6 +375,8 @@ static void platform_poll(void)                 /* one call = one millisecond */
     while (step < script_n && script[step].t <= fm1_ms) {
         if (script[step].smk == HS_SHOT) {
             write_ppm(fm1_ms);
+        } else if (script[step].smk == HS_SET) {
+            if (script[step].sa < 9u) { host_set_at = script[step].sa; host_set_to = (uint8_t)script[step].sb; }
         } else if (script[step].smk) {
 #if BOARD_SMK37
             static uint32_t vel = 100;

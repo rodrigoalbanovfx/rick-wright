@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Rodrigo Albano
  * Rick Wright - the STRINGS engine: a string ensemble in the manner of the Solina / ARP String Ensemble, written
- * from scratch. Until 0.7 it still reads obv_dsp.h's pitch table and filter (Copyright (C) 2026 zvenson); its envelope
- * curves are rw_tables.h's since 0.6.
+ * from scratch. Since 0.7 its pitch and its filter's corner are rw_dsp.h's; its envelope curves are rw_tables.h's
+ * since 0.6.
  *
  *   divide-down      twelve master oscillators (one per pitch class) per track, as a top-octave divider board. Every
  *                    key is one of them divided by octaves, so all the octaves of a note are phase-locked, and EVERY
@@ -172,7 +172,7 @@ static int str_render(uint32_t p, int32_t *out)
             o8 = (n * 43u) >> 9;                /* n / 12 */
             pc = n - o8 * 12u;
             if (!(pcs >> pc & 1u)) {            /* the first key of this pitch class: its master, its row */
-                uint32_t inc = pitch_inc((int32_t)(60u + pc) * 256 + (tun16[60u + pc] >> 8) + mod) >> 5, o = 0;
+                uint32_t inc = rw_pitch((int32_t)(60u + pc) * 256 + (tun16[60u + pc] >> 8) + mod) >> 5, o = 0;
                 pcs |= 1u << pc;
                 om[pc] = 0;
                 for (k = 0; k < STR_OCT; k++) str_wt[pc][k] = 0;
@@ -256,8 +256,7 @@ static int str_render(uint32_t p, int32_t *out)
     }
     /* tone: CUTOFF as the low-pass's corner (the slewed value the voices use), Q11 */
     {
-        int32_t cut = clampi(g->cut_sm + 8 * 256, 0, 136 << 8), ci = cut >> 8, gg = SVF_G[ci];
-        if (ci < 136) gg += ((SVF_G[ci + 1] - gg) * (cut & 255)) >> 8;
+        int32_t gg = rw_tang(g->cut_sm + 8 * 256);
         G = (int32_t)(((uint32_t)gg << 11) / (uint32_t)(4096 + gg));
     }
     /* the ensemble's three taps: where they are at the end of this block */

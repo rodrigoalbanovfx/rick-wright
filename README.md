@@ -2,9 +2,9 @@
 
 **An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute, GPL-3.0-only,
 forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by zvenson (whose README follows, unchanged, below
-the line: the platform, the four tracks, the mixer, the sequencer and the effects are still OberVave's).
+the line: the platform, the four tracks, the mixer and the sequencer are still OberVave's; the voices since 0.6 and the effects and the master since 0.7 are Rick Wright's own).
 
-Status: **0.6, a build for one unit.** On OberVave 3.6.1's platform it has:
+Status: **0.7, a build for one unit.** On OberVave 3.6.1's platform it has:
 
 - **its own screen** (`firmware/src/rw_ui.h`): black, cream values in the large font, one colour per engine, a
   six-colour rule under the header that answers the knob being turned. A splash, play pages of four cards per engine
@@ -16,12 +16,13 @@ Status: **0.6, a build for one unit.** On OberVave 3.6.1's platform it has:
   ladder filter, glide, feedback; `firmware/src/rw_lead.h`), `STRINGS` (a Solina-style divide-down string ensemble,
   every held key sounds, with a three-tap ensemble chorus; `firmware/src/rw_strings.h`), `DRUMS` (five kits of
   sixteen synthesized drums, no samples, eight voices; `firmware/src/rw_drums.h`) and `POLY` (since 0.6 Rick Wright's own
-  two-oscillator polyphonic voice, `firmware/src/rw_poly.h` on `rw_dsp.h`; the engine's internal name is still CLASSIC). Organ, Sequence, Pad and the new effects are not there yet;
+  two-oscillator polyphonic voice, `firmware/src/rw_poly.h` on `rw_dsp.h`; the engine's internal name is still CLASSIC). Organ, Sequence and Pad are not there yet;
+- **its own effects and master** (since 0.7, `firmware/src/rw_fx.h`): chorus, a tape echo, a room reverb, a drive send, a look-ahead limiter at the output, the master's filter, drive and compressor;
 - **its own bank**: 48 programs named after Pink Floyd songs and ten drum kits (`firmware/src/obv_patches.h`), none
   of OberVave's: 1-24 BANK 1 / DAWN, 25-48 BANK 2 / PRISM, 49-58 BANK 3 / BEAT, 59-99 BANK 4 / USER;
 - **a render meter** on the GLOBAL page (GLO): the largest render time of the last 2 s as a share of the 5,804 us
   block, the last block, the mean, the peak, deadline misses. SELECT on that page resets it;
-- its **own package identity** (`FM-1_43XY`; this build `FM-1_4305`) and its **own storage tags**: programs, patterns
+- its **own package identity** (`FM-1_43XY`; this build `FM-1_4307`) and its **own storage tags**: programs, patterns
   and settings saved by OberVave (or Dinghy) are not read; each region starts empty and is overwritten at the first
   save. Back up first if the unit holds OberVave data you want (OberVave's backup page, with OberVave installed).
 
@@ -31,8 +32,8 @@ arpeggiator on / off (held: its page); **FX** ECHO, REVERB, CHORUS; **GLO** GLOB
 **SEQ** the sequencer (there, SAVE = MEMORY, ALGORITHM the track). A button held is a layer, as OberVave's.
 FM-1 only: the SMK-37 Pro build is switched off in this version.
 
-Build: `tools/build.py --release 0.6 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
-`build/rick-wright-0.6.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
+Build: `tools/build.py --release 0.7 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
+`build/rick-wright-0.7.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
 
 ---
 

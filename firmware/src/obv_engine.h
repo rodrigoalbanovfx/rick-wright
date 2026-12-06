@@ -2,7 +2,8 @@
 /* Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05: one engine per track (P_ENGINE).
  * 0.6: the voices are Rick Wright's own (rw_dsp.h, rw_poly.h, rw_lead.h, rw_strings.h, rw_drums.h); the two-oscillator
  * voice this file had (its cards, envelopes, LFO, allocation) is gone. What is left here: the note events, the held
- * keys, the arpeggiator, the click, the mixer and the output. */
+ * keys, the arpeggiator, the click, the mixer and the output. 0.7: the mixer runs each track through Rick Wright's
+ * soft stage and the sum through its effects, its limiter and its master (rw_fx.h); sends that are closed are skipped. */
 /* The engine: 8 voices for four sounds (one per track) in the audio ISR, as the originals' eight voice cards. The main
  * loop sends note events through a ring and writes the live patches and the controllers; the ISR owns the voices, the
  * held-note lists, the arpeggiators and the sustain. */
@@ -159,7 +160,7 @@ static void arp_step(uint32_t p)
         }
     len = n * oct;
     if (mode == A_RND)
-        k = xorshift(&rnd_state) % len;
+        k = rw_rand(&rnd_state) % len;
     else if (mode == A_UPDN && len > 2u) {
         if (a->pos >= 2u * len - 2u) a->pos = 0;
         k = a->pos < len ? a->pos : 2u * len - 2u - a->pos;
@@ -302,37 +303,26 @@ static void engine_events(void)
 
 static int32_t vol_q12;                         /* the output stage: CC 7 (each sound's VOLUME is in its voices) */
 
+#include "rw_fx.h"                             /* (0.7) the limiter, the effects and the master */
 #include "rw_strings.h"                        /* the STRINGS engine */
 #include "rw_drums.h"                          /* (0.5) the DRUMS engine */
 
 /* the mixer: each sound into its own bus, then by its level and pan to the output, and by its three sends into the
  * effects (VIBE: chorus, delay, reverb side by side, as return tracks; their MIX = the return's level) */
 static int32_t bus[NPART][2u * HALF_FRAMES], snd_c[HALF_FRAMES], snd_d[HALF_FRAMES], snd_r[HALF_FRAMES], snd_v[HALF_FRAMES];
+static volatile int32_t ui_out_gr = 65536;      /* (0.7) the smallest gain the output's limiter used, Q16 (the UI takes it) */
 static volatile uint32_t ui_trk_peak[NPART];   /* (VIBE) each track's peak after its fader, for the mixer's meters (the UI takes it) */
 static int32_t mix_g[NPART];                    /* the level as it moves (Q12, slewed per block: no zipper) */
 
 static int32_t mix_b[NPART] = {4096, 4096, 4096, 4096};   /* (Rick Wright 0.3) the track's boost as it moves, Q12 */
 
-/* (Rick Wright 0.3) the track's output stage, before its fader: linear to TRK_KNEE, then a tanh that ends at TRK_CEIL.
- * The ceiling is where program 5's (WELCOME's) own peaks stand before this stage (15,600; the knee 3 dB under it), so
- * no sound leaves a track above the level the bank is balanced to: a hard chord or a struck note rounds off here, as
- * a mixer's channel does, and the output stage and the MASTER's limiter behind it are a safety net. */
-#define TRK_KNEE 10900
-#define TRK_CEIL 15600
-static inline __attribute__((always_inline)) int32_t trk_sat(int32_t x)
-{
-    int32_t a = x < 0 ? -x : x;
-    if (a <= TRK_KNEE) return x;
-    if (a > 1000000) a = 1000000;
-    a = TRK_KNEE + ((softclip(((a - TRK_KNEE) * (32768 * 128 / (TRK_CEIL - TRK_KNEE))) >> 7) * (TRK_CEIL - TRK_KNEE)) >> 15);
-    return x < 0 ? -a : a;
-}
-
+static int32_t mix_m[HALF_FRAMES] __attribute__((section(".pool")));   /* (0.7) a track after its fader, both sides as one: what the sends take */
+static uint32_t eng_sounding;                  /* (0.7) the last call: a track held sound */
 static volatile uint32_t ctl_fx_trk;            /* (0.5.2) the track whose program shapes the effects (the panel's) */
 static uint16_t fx_r[NPART][3];                 /* each track's own MIX against the returns' level, Q8 */
 static void engine_audio(int32_t *out, uint32_t n)
 {
-    uint32_t b, v, i, p, used = 0;
+    uint32_t b, i, p, used = 0, sent = 0;
     /* (Rick Wright 0.5.2) The effects are each program's own, and there is one chain. Its returns stand at the largest
      * MIX among the four tracks' programs and every track is sent in by its own MIX against that (a track at the
      * largest: as it was, to the bit); the echo's time, feedback and tone, the reverb's size, damping and pre-delay
@@ -345,7 +335,7 @@ static void engine_audio(int32_t *out, uint32_t n)
             for (p = 0; p < NPART; p++) if (live_p[p].v[MP[i]] > mx[i]) mx[i] = live_p[p].v[MP[i]];
             for (p = 0; p < NPART; p++) fx_r[p][i] = (uint16_t)(live_p[p].v[MP[i]] == mx[i] ? 256u : (uint32_t)live_p[p].v[MP[i]] * 256u / mx[i]);
         }
-        fx_block(&live_p[ctl_fx_trk % NPART], mx, tempo_quarter());   /* (the delay: not each beat's phase correction, its tape slew would wobble) */
+        rw_fx_set(&live_p[ctl_fx_trk % NPART], mx, tempo_quarter());   /* (the delay: not each beat's phase correction, its tape slew would wobble) */
     }
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (p = 0; p < NPART; p++)
@@ -364,6 +354,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         for (p = 0; p < NPART; p++)             /* (0.5) and the DRUMS */
             if (dr_render(p, bus[p] + 2u * b)) used |= 1u << p;
     }
+    eng_sounding = used;
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
         uint32_t pos = (uint32_t)(clampi(ctl_mix_pan[p], -64, 64) + 64);
@@ -382,39 +373,53 @@ static void engine_audio(int32_t *out, uint32_t n)
         int32_t g = g0 << 8, dg = ((mix_g[p] - g0) << 8) / (int32_t)n;   /* (the level glides over the half, Q8) */
         int32_t bq = b0 << 8, db = ((mix_b[p] - b0) << 8) / (int32_t)n;   /* (and VOLUME's boost with it) */
         uint32_t pk = 0;
-        for (i = 0; i < n; i++, g += dg, bq += db) {
-            int32_t xl = (int32_t)clampi64(((int64_t)bus[p][2u * i] * (bq >> 8)) >> 12), xr = (int32_t)clampi64(((int64_t)bus[p][2u * i + 1u] * (bq >> 8)) >> 12);
-            int32_t sl = trk_sat(xl), sr2 = trk_sat(xr);
-            int32_t l = (int32_t)(((int64_t)sl * (g >> 8) >> 12) * gl >> 12), r = (int32_t)(((int64_t)sr2 * (g >> 8) >> 12) * gr >> 12);
-            int32_t m = (l + r) >> 1;
+        if (b0 != 4096 || mix_b[p] != 4096)     /* VOLUME's boost (over 100 only), */
+            for (i = 0; i < n; i++, bq += db) {
+                bus[p][2u * i] = (int32_t)clampi64(((int64_t)bus[p][2u * i] * (bq >> 8)) >> 12);
+                bus[p][2u * i + 1u] = (int32_t)clampi64(((int64_t)bus[p][2u * i + 1u] * (bq >> 8)) >> 12);
+            }
 #ifdef OBV_HOST
-            if ((xl < 0 ? -xl : xl) > host_pre_pk[p]) host_pre_pk[p] = xl < 0 ? -xl : xl;
-            if ((xr < 0 ? -xr : xr) > host_pre_pk[p]) host_pre_pk[p] = xr < 0 ? -xr : xr;
+        for (i = 0; i < 2u * n; i++) { int32_t a = bus[p][i] < 0 ? -bus[p][i] : bus[p][i]; if (a > host_pre_pk[p]) host_pre_pk[p] = a; }
 #endif
+        for (i = 0; i < n; i++, g += dg) {      /* the soft stage, the fader and the pan */
+            int32_t sl = rw_track_knee(bus[p][2u * i]), sr2 = rw_track_knee(bus[p][2u * i + 1u]);
+            int32_t l = (int32_t)(((int64_t)sl * (g >> 8) >> 12) * gl >> 12), r = (int32_t)(((int64_t)sr2 * (g >> 8) >> 12) * gr >> 12);
             uint32_t al = (uint32_t)(l < 0 ? -l : l), ar = (uint32_t)(r < 0 ? -r : r);
             if (al > pk) pk = al;
             if (ar > pk) pk = ar;
             out[2u * i] += l; out[2u * i + 1u] += r;
-            snd_c[i] += (m * sc) >> 7; snd_d[i] += (m * sd) >> 7; snd_r[i] += (m * sr) >> 7; snd_v[i] += (m * sv) >> 7;
+            mix_m[i] = (l + r) >> 1;
         }
+        if (sc) { sent |= 1u; for (i = 0; i < n; i++) snd_c[i] += (mix_m[i] * sc) >> 7; }   /* and the sends: only those that are open */
+        if (sd) { sent |= 2u; for (i = 0; i < n; i++) snd_d[i] += (mix_m[i] * sd) >> 7; }
+        if (sr) { sent |= 4u; for (i = 0; i < n; i++) snd_r[i] += (mix_m[i] * sr) >> 7; }
+        if (sv) { sent |= 8u; for (i = 0; i < n; i++) snd_v[i] += (mix_m[i] * sv) >> 7; }
         if (pk > ui_trk_peak[p]) ui_trk_peak[p] = pk;
         }
     }
     for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
-        int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
+        int32_t l = rw_tanh((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
+        int32_t r = rw_tanh((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
         out[2u * i] = l;
         out[2u * i + 1u] = r;
     }
-    for (i = 0; i < n; i++) {                   /* the sends at the output's scale (the effects work after the output stage) */
-        snd_c[i] = sat16((clampi(snd_c[i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        snd_d[i] = sat16((clampi(snd_d[i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        snd_r[i] = sat16((clampi(snd_r[i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) >> 2) * vol_q12 >> 10);
+    {                                           /* the sends at the output's scale (the effects work after the output stage) */
+        int32_t *const sn[4] = {snd_c, snd_d, snd_r, snd_v};
+        for (p = 0; p < 4u; p++)
+            if (sent >> p & 1u)
+                for (i = 0; i < n; i++) sn[p][i] = rw_fit16((clampi(sn[p][i], -262144, 262143) >> 2) * vol_q12 >> 10);
     }
-    fx_process(out, snd_c, snd_d, snd_r, n);
-    drive_process(out, snd_v, n);
-    master_process(out, n);
+    rw_fx_run(out, snd_c, snd_d, snd_r, n);
+    if ((sent & 8u) || (uint32_t)(dv_tone_z + 8) > 16u) rw_send_drive(out, snd_v, n);   /* (while it is sent to, and until its tone's low-pass is at rest) */
+    else rw_drive_rest();
+    if (used || echo_on || rv_on) {             /* (0.7) the limiter, 1.1 ms ahead of the peak; then the master */
+        int32_t low = rw_limit(&rw_out_lim, out, n, RW_OUT_TOP);
+        if (low < ui_out_gr) ui_out_gr = low;
+#ifdef OBV_HOST
+        if (low < host_gr[0]) host_gr[0] = low;
+#endif
+    } else rw_lim_rest(&rw_out_lim);
+    rw_master(out, n);
     for (i = 0; i < n && click_amp; i++) {     /* the click: after the effects, never recorded */
         int32_t c;
         click_ph += click_inc;
@@ -435,5 +440,5 @@ static int engine_quiet(void)                   /* nothing sounds: a flash erase
 static void engine_init(void)
 {
     pv_init();
-    fx_init();
+    rw_fx_init();
 }

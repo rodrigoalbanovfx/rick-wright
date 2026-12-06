@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Rodrigo Albano
  * Rick Wright 0.5 - the DRUMS engine: percussion synthesized from scratch, no samples of anything. One per track, as
  * the other engines; eight voices per track, each a drum struck (a drum struck again takes its own voice back).
- * It uses obv_dsp.h's pitch table, state-variable filter and tanh table (Copyright (C) 2026 zvenson).
+ * Since 0.7 it stands on Rick Wright's own blocks (rw_dsp.h: pitch, the state-variable filter, tanh, noise).
  *
  *   a drum is up to four things sounding together, each with its own level and exponential decay:
  *     tone    a sine whose pitch starts SWEEP semitones up and falls to rest (an RC curve), through a tanh for the
@@ -155,8 +155,8 @@ typedef struct {
     int32_t et, en, em;                         /* as the last block left them at its end (x the rise), Q15 */
     int32_t rise, rstep;                        /* Q15 */
     int32_t ncut8;
-    svf_coef_t cn, cm;
-    svf_state_t sn, sm;
+    rw_sv_k cn, cm;
+    rw_sv_s sn, sm;
     uint16_t kt, kn, km, kp;
     int16_t gl, gr;
     uint8_t id, choke;
@@ -208,7 +208,7 @@ static void dr_note_on(uint32_t p, uint32_t note, uint32_t vel)
             if (s->v[i].age < s->v[best].age) best = i;
         }
         w = &s->v[best];
-        w->sn.ic1 = w->sn.ic2 = w->sm.ic1 = w->sm.ic2 = 0;
+        w->sn.s1 = w->sn.s2 = w->sm.s1 = w->sm.s2 = 0;
         w->et = w->en = w->em = 0;
     }
     w->d = d; w->id = (uint8_t)id; w->choke = d->choke; w->age = ++s->age;
@@ -226,10 +226,10 @@ static void dr_note_on(uint32_t p, uint32_t note, uint32_t vel)
     w->rise = d->att ? 0 : 32768;
     w->rstep = d->att ? (int32_t)(32768u * 16u * 100u / ((uint32_t)d->att * 44100u)) + 1 : 0;   /* per block: 10 ms x att */
     w->ncut8 = clampi(((int32_t)d->ncut + (d->ncut ? semi : 0)) * 256 + ((int32_t)pv[P_X2] - 64) * 16, 0, 136 << 8);
-    svf_coef(&w->cn, w->ncut8, 8192 - (int32_t)d->nq * 60);
-    svf_coef(&w->cm, clampi(((int32_t)d->mcut + semi) * 256, 0, 136 << 8), 5000);
+    rw_sv_set(&w->cn, w->ncut8, 8192 - (int32_t)d->nq * 60);
+    rw_sv_set(&w->cm, clampi(((int32_t)d->mcut + semi) * 256, 0, 136 << 8), 5000);
     if (d->ml) {
-        uint32_t inc0 = pitch_inc(((int32_t)d->mp + semi) * 256 + ((int32_t)pv[P_X2] - 64) * 48);
+        uint32_t inc0 = rw_pitch(((int32_t)d->mp + semi) * 256 + ((int32_t)pv[P_X2] - 64) * 48);
         for (j = 0; j < 6u; j++) w->minc[j] = (uint32_t)(((uint64_t)inc0 * DR_RATIO[j]) >> 12);
     }
     {
@@ -284,25 +284,25 @@ static int dr_render(uint32_t p, int32_t *out)
         w->poff = (int32_t)(((int64_t)w->poff * w->kp) >> 16);
         if (d->nsw && d->nl) {
             w->ncut8 = clampi(w->ncut8 + d->nsw, 24 << 8, 130 << 8);
-            svf_coef(&w->cn, w->ncut8, 8192 - (int32_t)d->nq * 60);
+            rw_sv_set(&w->cn, w->ncut8, 8192 - (int32_t)d->nq * 60);
         }
         if (w->rise >= 32768 && w->et + w->en + w->em < 6 && ec < 6 && et0 + en0 + em0 < 6) { w->d = 0; continue; }
         det = (w->et - et0) >> 4; den = (w->en - en0) >> 4; dem = (w->em - em0) >> 4;
-        inc = d->tl ? pitch_inc(w->base8 + w->poff) : 0;
+        inc = d->tl ? rw_pitch(w->base8 + w->poff) : 0;
         ph = w->ph; seed = w->seed; nt = d->ntype; drv = d->drv; hp_m = d->mcut >= 100;
         gl = w->gl; gr = w->gr;
         for (i = 0; i < CTL; i++) {
             int32_t x = 0, n = 0, lp, bp, hp;
             if (et0 | det) {
                 int32_t t = rw_sin(ph);
-                if (drv) t = softclip(t << drv);
+                if (drv) t = rw_tanh(t << drv);
                 x = (t * et0) >> 15;
                 ph += inc;
             }
             if (en0 | den | ec) {
-                n = (int32_t)(xorshift(&seed) >> 16) - 32768;
+                n = (int32_t)rw_noise(&seed) - 32768;
                 if (en0 | den) {
-                    svf_step(&w->cn, &w->sn, n, &lp, &bp, &hp);
+                    rw_sv_run(&w->cn, &w->sn, n, &lp, &bp, &hp);
                     x += ((nt == DN_LP ? lp : nt == DN_BP ? bp : hp) * en0) >> 14;
                 }
                 x += (n * ec) >> 15;
@@ -316,7 +316,7 @@ static int dr_render(uint32_t p, int32_t *out)
                 mp[3] += w->minc[3]; m += (int32_t)(mp[3] >> 31);
                 mp[4] += w->minc[4]; m += (int32_t)(mp[4] >> 31);
                 mp[5] += w->minc[5]; m += (int32_t)(mp[5] >> 31);
-                svf_step(&w->cm, &w->sm, (m - 3) * 8192, &lp, &bp, &hp);
+                rw_sv_run(&w->cm, &w->sm, (m - 3) * 8192, &lp, &bp, &hp);
                 x += ((hp_m ? hp : bp) * em0) >> 14;
             }
             et0 += det; en0 += den; em0 += dem;
@@ -325,6 +325,10 @@ static int dr_render(uint32_t p, int32_t *out)
             out[2u * i + 1u] += (x * gr) >> 12;
         }
         w->ph = ph; w->seed = seed;
+    }
+    if (pt[p].p->v[P_DRIVE]) {                  /* (0.7) DRIVE, the play page's fourth knob: the kit through 2 tanh(x / 2), 1 .. 4 times in, the level kept */
+        int32_t push = 256 + pt[p].p->v[P_DRIVE] * 6, back = (32768 * 512) / (256 + push);
+        for (i = 0; i < 2u * CTL; i++) out[i] = (rw_loop((rw_lim(out[i], -131071, 131071) * push) >> 8) * back) >> 15;
     }
     s->busy = busy;
     return busy != 0;
