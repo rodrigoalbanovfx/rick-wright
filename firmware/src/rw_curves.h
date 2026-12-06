@@ -581,10 +581,10 @@ static void rw_curves_draw(uint32_t page, const rw_curves_t *q, uint16_t accent)
     default: break;
     }
 }
-static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)   /* the band under the cards */
+static void rw_curves(uint32_t page, const rw_curves_t *q, uint16_t accent)   /* the band above the cards */
 {
-    cv_begin(240, 220 - RW_BAND_Y, C_BLACK);      /* (0.13) taller: the cards gave it 36 rows */
-    cu_yb = 220 - RW_BAND_Y - 2; cu_h = cu_yb - 6;
+    cv_begin(240, RW_CARDS_Y - RW_BAND_Y, C_BLACK);   /* (0.14) above the cards now, between the spectrum and the numbers */
+    cu_yb = RW_CARDS_Y - RW_BAND_Y - 2; cu_h = cu_yb - 6;
     rw_curves_draw(page, q, accent);
     cu_yb = 30; cu_h = 28;
     cv_blit(0, RW_BAND_Y);
