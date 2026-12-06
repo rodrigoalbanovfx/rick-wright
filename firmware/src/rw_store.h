@@ -3,7 +3,7 @@
  * Rick Wright 0.8 - what survives a power-off, and where (the platform's sectors, each with a length and a CRC):
  *
  *   settings sector   `set`: the globals, the mixer, the master, each track's program and loop number
- *   program sectors   the user's programs, PS_N to a sector (tag RWP3)
+ *   program sectors   the user's programs, PS_N to a sector (tag RWP4)
  *   blobs 0 .. 3      the session's loops, one per track, as they stand (so an unsaved phrase survives)
  *   blob 4            the session's four sounds as they stand, edits included
  *   slots 0 .. 7      the loop library: entry n of every track (a piece with what is there, a piece with four loops)
@@ -58,8 +58,9 @@ static void set_start(void)
 
 /* ---- the programs */
 #define PS_N 50u
-#define PS_TAG 0x33505752u                      /* "RWP3" */
-#define PS_TAG_091 0x32505752u                  /* "RWP2": 0.8 .. 0.9.1's (STRINGS and DRUMS 6 dB lower: sound_unlift) */
+#define PS_TAG 0x34505752u                      /* "RWP4" */
+#define PS_TAG_092 0x33505752u                  /* "RWP3": 0.9.2's (STRINGS' TONE took the level with it: sound_untone) */
+#define PS_TAG_091 0x32505752u                  /* "RWP2": 0.8 .. 0.9.1's (and STRINGS and DRUMS 6 dB lower: sound_unlift) */
 #define PS_TAG_OLD 0x31505752u                  /* "RWP1": 0.2 .. 0.7's sounds */
 typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; sound_t p[PS_N]; } psect_t;
 _Static_assert(sizeof(psect_t) <= SETTINGS_MAX, "a program sector outgrew its flash sector");
@@ -82,7 +83,8 @@ static void prog_put(uint32_t n, const sound_t *p)
 }
 
 /* ---- the session's sounds */
-#define WS_TAG 0x32575752u                      /* "RWW2" */
+#define WS_TAG 0x33575752u                      /* "RWW3" */
+#define WS_TAG_092 0x32575752u                  /* "RWW2": 0.9.2's */
 #define WS_TAG_091 0x31575752u                  /* "RWW1": 0.8 .. 0.9.1's */
 typedef struct { uint32_t tag; uint8_t edited[NTRK]; sound_t p[NTRK]; } ws_t;
 static uint8_t trk_edited[NTRK];                /* the track's sound differs from its program */
@@ -220,12 +222,13 @@ static void session_load(void)
 {
     static ws_t w;
     uint32_t t;
-    if (!blob_load(4, &w, sizeof w) && (w.tag == WS_TAG || w.tag == WS_TAG_091)) {
+    if (!blob_load(4, &w, sizeof w) && (w.tag == WS_TAG || w.tag == WS_TAG_092 || w.tag == WS_TAG_091)) {
         for (t = 0; t < NTRK; t++) {
             if (w.tag == WS_TAG_091) sound_unlift(&w.p[t]);
+            if (w.tag != WS_TAG) sound_untone(&w.p[t]);
             live_p[t] = w.p[t]; trk_edited[t] = w.edited[t];
         }
-        if (w.tag == WS_TAG_091) st_dirty |= ST_SOUNDS;   /* (written again in the new form) */
+        if (w.tag != WS_TAG) st_dirty |= ST_SOUNDS;   /* (written again in the new form) */
     } else
         for (t = 0; t < NTRK; t++) { prog_get(set.prog[t], &live_p[t]); trk_edited[t] = 0; }
     for (t = 0; t < NTRK; t++)
@@ -242,12 +245,14 @@ static int store_boot(void)
     seq_init();
     memset(&o, 0, sizeof o);
     for (i = 0; i < NPSECT; i++) {
-        if (psect_load(i, &psect[i], sizeof psect[i]) || (psect[i].tag != PS_TAG && psect[i].tag != PS_TAG_091 && psect[i].tag != PS_TAG_OLD)) memset(&psect[i], 0, sizeof psect[i]);
-        if (psect[i].tag == PS_TAG_OLD || psect[i].tag == PS_TAG_091) {
+        if (psect_load(i, &psect[i], sizeof psect[i]) || (psect[i].tag != PS_TAG && psect[i].tag != PS_TAG_092 && psect[i].tag != PS_TAG_091 && psect[i].tag != PS_TAG_OLD))
+            memset(&psect[i], 0, sizeof psect[i]);
+        if (psect[i].tag == PS_TAG_OLD || psect[i].tag == PS_TAG_091 || psect[i].tag == PS_TAG_092) {
             for (k = 0; k < PS_N; k++)
                 if (psect[i].used[k]) {
                     if (psect[i].tag == PS_TAG_OLD) sound_from_old(&psect[i].p[k]);
-                    sound_unlift(&psect[i].p[k]);
+                    if (psect[i].tag != PS_TAG_092) sound_unlift(&psect[i].p[k]);
+                    sound_untone(&psect[i].p[k]);
                 }
             st_dirty |= ST_PROG0 << i;
         }
@@ -290,7 +295,7 @@ static int store_boot(void)
                 w.tag = WS_TAG;
                 for (t = 0; t < NTRK; t++) {
                     if (os.magic == OLD_SND_TAG) sound_from_old(&os.p[t]);
-                    sound_unlift(&os.p[t]);
+                    sound_unlift(&os.p[t]); sound_untone(&os.p[t]);
                     w.p[t] = os.p[t]; w.edited[t] = os.edited[t]; set.prog[t] = os.prog[t] % NPROG;
                 }
                 old_mixer(os.mx.lvl, os.mx.pan, os.mx.cho, os.mx.dly, os.mx.rev, os.mx.drv);

@@ -67,14 +67,30 @@ static uint32_t m_last, m_avg, m_max, mtr_peak, m_miss, m_late, m_isr, m_gr = 65
 
 #define TRK (set.trk % NTRK)
 static sound_t *cur(void) { return &live_p[TRK]; }
+/* (0.9.3) Another engine starts from its own voice (rw_params.h sp_engine_start), so the sound that was there is
+ * gone from the track - and ENGINE is a knob that is turned past the engines in between. The sound from before the
+ * turn is therefore kept aside: as long as nothing else was touched since (the track's sound is still exactly what
+ * the last change of engine left), coming back to the engine it had brings it back whole */
+static sound_t eng_was[NTRK], eng_left[NTRK];
+static uint8_t eng_kept[NTRK], eng_edited[NTRK];
 static void sound_set(uint32_t t, uint32_t p, int32_t v)
 {
-    sound_t *d = &live_p[t % NTRK];
+    sound_t *d = &live_p[t %= NTRK];
     v = clampi(v, 0, sp_def(d->v, p)->max);
     if (d->v[p] == v) return;
-    d->v[p] = (uint8_t)v;
-    if (p == SP_ENGINE) sp_engine_start(d->v);  /* another engine: its three values where they sound */
-    trk_edited[t % NTRK] = 1;
+    if (p == SP_ENGINE) {
+        uint32_t turning = eng_kept[t] && !memcmp(d, &eng_left[t], sizeof *d);
+        if (turning && sp_engine(eng_was[t].v) == (uint32_t)v) {
+            *d = eng_was[t]; trk_edited[t] = eng_edited[t]; eng_kept[t] = 0;
+            store_mark(ST_SOUNDS);
+            return;
+        }
+        if (!turning) { eng_was[t] = *d; eng_edited[t] = trk_edited[t]; eng_kept[t] = 1; }
+        d->v[p] = (uint8_t)v;
+        sp_engine_start(d->v);
+        eng_left[t] = *d;
+    } else d->v[p] = (uint8_t)v;
+    trk_edited[t] = 1;
     store_mark(ST_SOUNDS);
 }
 static void trk_load(uint32_t t, uint32_t n)
@@ -283,6 +299,7 @@ static void save_do(void)
     uint32_t i;
     for (i = 0; i < SOUND_NAME; i++) cur()->v[NSP + i] = (uint8_t)sv_name[i];
     prog_put(sv_slot, cur());
+    eng_kept[TRK] = 0;                          /* (saved: this is the program now) */
     set.prog[TRK] = (uint8_t)sv_slot; trk_edited[TRK] = 0;
     store_mark(ST_SET | ST_SOUNDS);
     say("SAVED");

@@ -53,6 +53,7 @@ typedef struct {
     int32_t lp1, lp2, hp;
     int32_t y, yf;                              /* the integrator (leaky, 7 Hz) and its fraction (Q7) */
     int32_t nf16, comp;                         /* (0.3) how many keys sound, followed (Q16), and the gain it gives (Q12) */
+    int32_t gain;                               /* (0.9.3) the output's gain now (it follows VOLUME and TONE in a few blocks); 0: not yet */
     int32_t dcar, ccar, cprev, scar;            /* the last sample's step, its correction so far, the correction of the
                                                  * one before, the last block's slope: the output runs one sample behind */
 } strpart_t;
@@ -140,7 +141,7 @@ static int str_render(uint32_t p, int32_t *out)
     int32_t nsum = 0, c0, dc;
     uint16_t om[12];
     if (s->act[0] | s->act[1] | s->act[2] | s->act[3]) s->tail = STR_TAIL;
-    else if (!s->tail) { s->nf16 = 0; s->comp = 4096; return 0; }
+    else if (!s->tail) { s->nf16 = 0; s->comp = 4096; s->gain = 0; return 0; }
     else s->tail--;
     /* the master oscillators' pitch: bend, tune, the LFO's vibrato and the wheel's, all keys together */
     mod = g->bend8 + ctl_tune8 + ((g->lfo_val * g->lfo_pd) >> 15) + ((g->lfo_val * g->wheel_q * 4) >> 15);
@@ -273,7 +274,13 @@ static int str_render(uint32_t p, int32_t *out)
     /* (0.9.2) SP_LIFT (6 dB) over the other engines' level at the same VOLUME: the keys' sum with its chord
      * compensation left a sound switched to STRINGS that much quieter than as a LEAD or POLY. A stored STRINGS sound
      * had SP_LIFT taken off its VOLUME (rw_store.h) and sounds as it did */
-    gain = (g->gain_q12 * rw_db_q12(SP_LIFT)) >> 12;
+    /* (0.9.3) and what TONE would take from the level, given back (rw_params.h str_tone_q) */
+    gain = (g->gain_q12 * rw_db_q12(SP_LIFT + str_tone_q(sp_in(pv, SP_CUTOFF, 254)))) >> 12;
+    if (s->gain > 0 && gain > 0) {              /* (a turned knob: a quarter of the way a block, no step) */
+        int32_t dg = gain - s->gain;
+        if (dg > 7 || dg < -7) gain = s->gain + dg / 4;
+    }
+    s->gain = gain;
     /* (0.3) the keys' sum is taken down by about the square root of how many sound (n^-3/8: keys that are not
      * octaves of each other add as the square root by themselves, and with the full square root a chord came out no
      * louder than one key): a chord is fuller than a note, not as many times louder. One key 0 dB, 3 keys -3.6 dB,
@@ -310,8 +317,8 @@ static int str_render(uint32_t p, int32_t *out)
         r = ((t[2] + (t[1] >> 1)) * 171) >> 8;
         l = (x * (127 - ens) + l * ens) >> 7;
         r = (x * (127 - ens) + r * ens) >> 7;
-        out[2u * i] += (clampi(l, -262144, 262143) * gain) >> 12;
-        out[2u * i + 1u] += (clampi(r, -262144, 262143) * gain) >> 12;
+        out[2u * i] += (int32_t)(((int64_t)clampi(l, -262144, 262143) * gain) >> 12);
+        out[2u * i + 1u] += (int32_t)(((int64_t)clampi(r, -262144, 262143) * gain) >> 12);
     }
     return 1;
 }

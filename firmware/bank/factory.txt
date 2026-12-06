@@ -11,6 +11,8 @@
 # against it by ear and by measurement.
 # (0.9.2) STRINGS and DRUMS sound 6 dB louder at the same LEVEL (rw_params.h, SP_LIFT): the eight STRINGS
 # programs and the ten kits had 24 taken off their LEVEL and sound as they did.
+# (0.9.3) STRINGS gives back the level its TONE takes (rw_params.h, str_tone_q): the eight STRINGS programs had
+# that figure taken off their LEVEL and sound as they did.
 
 # ---- BANK 1 / DAWN: the signature sounds - leads, strings, electric pianos, organs
 
@@ -59,7 +61,7 @@ CUTOFF 164
 VEL_LEVEL 0
 L_RISE 95
 L_FADE 119
-LEVEL 128
+LEVEL 130
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -119,7 +121,7 @@ CUTOFF 200
 VEL_LEVEL 0
 L_RISE 69
 L_FADE 101
-LEVEL 117
+LEVEL 131
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -177,7 +179,7 @@ CUTOFF 148
 VEL_LEVEL 0
 L_RISE 116
 L_FADE 134
-LEVEL 144
+LEVEL 137
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -581,7 +583,7 @@ CUTOFF 144
 VEL_LEVEL 0
 L_RISE 128
 L_FADE 140
-LEVEL 176
+LEVEL 166
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -1032,7 +1034,7 @@ CUTOFF 220
 VEL_LEVEL 0
 L_RISE 87
 L_FADE 110
-LEVEL 112
+LEVEL 130
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -1056,7 +1058,7 @@ VEL_LEVEL 0
 L_RISE 48
 L_FADE 78
 LFO_RATE 144
-LEVEL 110
+LEVEL 119
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -1299,7 +1301,7 @@ E3 79
 CUTOFF 208
 L_RISE 57
 L_FADE 87
-LEVEL 120
+LEVEL 136
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70
@@ -1351,7 +1353,7 @@ CUTOFF 136
 VEL_LEVEL 0
 L_RISE 137
 L_FADE 151
-LEVEL 168
+LEVEL 153
 CHO_RATE 48
 CHO_DEPTH 35
 ECHO_FB 70

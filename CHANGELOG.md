@@ -1,5 +1,30 @@
 # Changelog
 
+## Rick Wright 0.9.3 - 2026-12-06 (every engine comes in at its own level)
+
+- **A change of ENGINE starts the new engine from its own voice.** To 0.9.2 only the engine's three values started
+  afresh; a LEAD's low CUTOFF, opened by its contour, left STRINGS (no contour) dull and 20 dB down. Now everything
+  that makes the voice goes where INIT has it (`sp_engine_start`, `rw_params.h`): the sources, the filter and
+  DRIVE, both envelopes, the LFO and the wheel, how it is played, VOLUME and TRIM. What stays: the arpeggiator, the
+  program's effects (chorus, echo, room), the name; the mixer is not the sound's. A kit starts at the factory
+  kits' TONE (128) and loudness (VOLUME 140). Measured, all 58 programs switched to each engine against INIT
+  switched to it: 406 switches, each within 0.25 dB (A-weighted; -0.23 .. +0.22 dB, the difference being the
+  program's own effects). The three arpeggio programs with the arpeggiator off; with it one note sounds at a time,
+  0.6 to 7 dB under the held notes, as in any engine.
+- **ENGINE can be turned past the engines in between**: the sound from before the turn is kept aside, and as long
+  as nothing else was touched, coming back to the engine it had brings it back whole (saving ends that).
+- **STRINGS' TONE changes the colour more than the level.** Its one low-pass took the level with it (a chord,
+  against TONE 160: A-weighted -17.5 dB at 100 and +6.3 dB at 254; K-weighted -12.8 and +3.8). The engine gives
+  most of it back (`str_tone_q`: +11 dB at 100, +7 at 120, +3 at 140, 0 at 160, -3.5 at 200, -5.5 at 254; at
+  most +12): now -6.6 / +1.8 dB A-weighted and -2.0 / -0.5 dB K-weighted. Under 80 the corner is under the notes
+  and the sound still goes away.
+- **Nothing already made changes.** The eight STRINGS programs have the figure of their TONE taken off LEVEL: all
+  58 programs render as in 0.9.2 (0.00 dB). Stored STRINGS sounds have the same taken off once, at the first
+  start (the tags become RWP4 and RWW3; 0.8 .. 0.9.1's are taken through both steps); VOLUME stops at 1 and at
+  200, so a sound that was 24 dB down and more, or at full VOLUME with TONE fully open, moves. Going back to an
+  older version: it does not know the new tags and shows the user's programs as empty - save a backup first.
+- The update loader is 0.9.1's byte for byte. Identity `FM-1_4309`.
+
 ## Rick Wright 0.9.2 - 2026-12-06 (STRINGS and DRUMS as loud as the others)
 
 - **A sound switched to STRINGS or DRUMS on the edit pages is no longer much quieter.** Both engines sound 6 dB

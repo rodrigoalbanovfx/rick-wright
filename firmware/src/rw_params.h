@@ -197,10 +197,20 @@ static inline const spdef_t *sp_def(const uint8_t *sv, uint32_t p)
 {
     return p >= SP_E1 && p <= SP_E3 ? &EG_KNOB[sp_engine(sv)][p - SP_E1] : &SPDEF[p];
 }
-static inline void sp_engine_start(uint8_t *sv)  /* the engine was changed: its three values start where they sound */
+/* The engine was changed: the new engine starts from its own starting voice. (0.9.3) To 0.9.2 only the engine's three
+ * values started afresh, and the rest of the sound stayed as the other engine had it: a LEAD's low CUTOFF, which its
+ * contour opens, left STRINGS (which has no contour) dull and 20 dB down. Now everything that makes the voice goes
+ * where INIT has it - the sources, the filter and DRIVE, both envelopes, the LFO and the wheel, how it is played,
+ * VOLUME and TRIM (SP_E1 .. SP_TRIM) - so every engine comes in at the level it has from INIT, whatever the program
+ * was. What stays: the arpeggiator, the program's effects (chorus, echo, room) and the name; the mixer is not the
+ * sound's. A kit starts at the factory kits' TONE (128: drum and noise in balance) and at their loudness (VOLUME 140) */
+#define DR_START_TONE 128u
+#define DR_START_LEVEL 140u
+static inline void sp_engine_start(uint8_t *sv)
 {
     uint32_t i, e = sp_engine(sv);
-    for (i = 0; i < 3u; i++) sv[SP_E1 + i] = EG_KNOB[e][i].def;
+    for (i = SP_E1; i <= SP_TRIM; i++) sv[i] = i <= SP_E3 ? EG_KNOB[e][i - SP_E1].def : SPDEF[i].def;
+    if (e == EG_DRUMS) { sv[SP_CUTOFF] = DR_START_TONE; sv[SP_LEVEL] = DR_START_LEVEL; }
 }
 /* (0.9.2) STRINGS and DRUMS sound SP_LIFT quarter decibels louder at the same VOLUME than they did to 0.9.1 (see
  * rw_strings.h, rw_drums.h). A sound of those engines stored by 0.8 .. 0.9.1 has it taken off its VOLUME once, so it
@@ -210,6 +220,25 @@ static void sound_unlift(sound_t *s)
 {
     uint32_t e = sp_engine(s->v), d = s->v[SP_LEVEL];
     if ((e == EG_STRINGS || e == EG_DRUMS) && d) s->v[SP_LEVEL] = (uint8_t)(d > SP_LIFT ? d - SP_LIFT : 1u);
+}
+/* (0.9.3) STRINGS' TONE (CUTOFF: the corner of its one low-pass, no contour) took the level with it: 12 dB down at
+ * 100, 4 dB up at 254 against INIT's 160 (a chord in the middle of the keyboard, K-weighted; A-weighted -18 and +7).
+ * The engine now gives back most of it, by this many quarter decibels (a point every 20 steps of TONE, a line
+ * between; 0 at 160): TONE changes the colour more than the level. Under 80 the corner is under the notes themselves
+ * and the sound still goes away. A STRINGS sound stored by 0.9.2 and before has the same taken off its VOLUME once
+ * (rw_store.h), so it sounds as it was saved (VOLUME stops at 1 and at 200) */
+static const int8_t STR_TONE_Q[14] = {48, 48, 48, 48, 48, 44, 28, 12, 0, -8, -14, -18, -20, -22};
+static inline int32_t str_tone_q(uint32_t c)
+{
+    uint32_t i = c / 20u, f = c % 20u;
+    return ((int32_t)STR_TONE_Q[i] * (int32_t)(20u - f) + (int32_t)STR_TONE_Q[i + 1u] * (int32_t)f + 20 * 64 + 10) / 20 - 64;
+}
+static void sound_untone(sound_t *s)
+{
+    int32_t d = s->v[SP_LEVEL];
+    if (sp_engine(s->v) != EG_STRINGS || !d) return;
+    d -= str_tone_q(s->v[SP_CUTOFF] > 254u ? 254u : s->v[SP_CUTOFF]);
+    s->v[SP_LEVEL] = (uint8_t)(d < 1 ? 1 : d > 200 ? 200 : d);
 }
 static void sound_init(sound_t *s)              /* INIT: every value where the table starts it, the name blank */
 {

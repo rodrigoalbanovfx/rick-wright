@@ -6,7 +6,7 @@ Originally forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by 
 **An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute,
 GPL-3.0-only.
 
-Status: **0.9.2, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
+Status: **0.9.3, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
 Wright's own code; it runs on the platform it was forked with (hardware layer, loader, USB, MIDI, display driver,
 updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
@@ -68,7 +68,7 @@ RESTORING and starts again by itself. Stop the transport first. The protocol is 
 
 ```
 tests/run_host.sh                                   # the instrument on a computer: sound as WAV, screens as PNG
-tools/build.py --release 0.9.2 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.9.2.fwsc
+tools/build.py --release 0.9.3 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.9.3.fwsc
 ```
 
 The toolchain is JieLi's pi32v2 clang (`tools/get_toolchain.sh`); the package needs three files of the AC79 SDK
