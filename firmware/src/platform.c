@@ -81,7 +81,7 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
 #if BOARD_SMK37
 #define FELUCCA_ID SMK_MODEL "_4300"            /* SMK-37 Pro_43XY (Elite, MKE-P37: SMK_MODEL), tools/build.py */
 #else
-#define FELUCCA_ID "FM-1_4300"                  /* package identity: 43XY = Rick Wright X.Y, 4300 a dev build (tools/build.py);
+#define FELUCCA_ID "FM-1_4300"                  /* package identity: 43NN = Rick Wright 0.NN, 4300 a dev build (tools/build.py);
                                                  * OberVave's own is FM-1_95XY and stays its */
 #endif
 #endif

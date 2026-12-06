@@ -145,14 +145,38 @@ static void chord_post(uint32_t t, uint32_t on, uint32_t note, uint32_t vel)   /
 #define KEY_VEL(k) 100u                         /* (the FM-1's keys have no velocity) */
 static uint8_t key_note[27], key_trk[27];
 static uint32_t keys_prev;
+/* (0.10) While HOME is held the keys play nothing: three of them are commands, by what is printed over the FM-1's
+ * black keys (left to right: OP1 .. OP6, PIT, GLO, MONO, POLY, one bare). HOME by itself acts when it is let go, and
+ * only if no key was pressed meanwhile (app_main) */
+#define KEY_HOLD 1u                             /* F#3, "OP1": the track's HOLD */
+#define KEY_MONO 20u                            /* C#5, "MONO" */
+#define KEY_POLY 22u                            /* D#5, "POLY" */
+static uint32_t key_cmd;                        /* the keys pressed under HOME: no note then, none when they are let go */
+static uint32_t home_keys;                      /* a key was pressed since HOME went down */
+static void home_key(uint32_t k)
+{
+    if (k == KEY_HOLD) { ctl_latch ^= 1u << TRK; say(ctl_latch >> TRK & 1u ? "HOLD ON" : "HOLD OFF"); }
+    else if (k == KEY_MONO || k == KEY_POLY) {
+        uint32_t e = sp_engine(cur()->v);
+        if (e == EG_LEAD) say("LEAD: MONO ONLY");          /* (rw_poly.h part_mode: the LEAD is always MONO) */
+        else if (e != EG_POLY) say(e == EG_STRINGS ? "STRINGS: POLY ONLY" : "DRUMS: POLY ONLY");   /* (every key sounds) */
+        else { sound_set(TRK, SP_PLAY, k == KEY_MONO ? PM_MONO : PM_POLY); say(k == KEY_MONO ? "MONO" : "POLY"); }
+    }
+}
 static void keys_in(void)
 {
-    uint32_t now = fm1_in.notes & 0x7FFFFFFu, diff = now ^ keys_prev, k;
+    static uint32_t home_was;
+    uint32_t now = fm1_in.notes & 0x7FFFFFFu, diff = now ^ keys_prev, k, home = fm1_in.buttons >> BTN_HOME & 1u;
+    if (home && !home_was) home_keys = 0;
+    home_was = home;
     if (!diff) return;
     keys_prev = now;
     for (k = 0; k < 27u; k++) {
         uint32_t ch;
         if (!(diff >> k & 1u)) continue;
+        if (now >> k & 1u) {
+            if (home) { key_cmd |= 1u << k; home_keys = 1; home_key(k); continue; }
+        } else if (key_cmd >> k & 1u) { key_cmd &= ~(1u << k); continue; }
         if (now >> k & 1u) {
             key_note[k] = (uint8_t)clampi((int32_t)KEY0 + 12 * set.oct + (int32_t)k, 0, 127);
             key_trk[k] = (uint8_t)TRK;
@@ -224,7 +248,7 @@ static void panel_buttons(uint32_t b)
         if (page == PG_BROWSER) browser_close(1);
         else if (page == PG_SAVE) sv_field ^= 1u;
         else if (page == PG_GLOBAL) { mt_reset = 1; say("METER RESET"); }
-        else if (page == PG_PERFORM || page == PG_ARP) { ctl_latch ^= 1u << TRK; say(ctl_latch >> TRK & 1u ? "HOLD ON" : "HOLD OFF"); }
+        else if (page == PG_ARP) { ctl_latch ^= 1u << TRK; say(ctl_latch >> TRK & 1u ? "HOLD ON" : "HOLD OFF"); }   /* (0.10: the play page's is HOME + OP1) */
     }
 }
 static void panel_knobs(void)
@@ -245,7 +269,10 @@ static void panel_knobs(void)
         else { set.trk = (uint8_t)clampi((int32_t)set.trk + e, 0, (int32_t)NTRK - 1); set_changed(); }
     }
     if ((e = fm1_enc_take(ENC_ALGORITHM)) != 0) {
-        if (page == PG_PERFORM) sound_set(TRK, SP_ENGINE, (int32_t)cur()->v[SP_ENGINE] + e);
+        if (page == PG_PERFORM) {               /* (0.10) the play page's sets of knobs; the engine is EDIT's first page */
+            perf_set[TRK] = (uint8_t)clampi((int32_t)perf_set[TRK] + e, 0, (int32_t)NPERF - 1);
+            say(PERF_NAME[sp_engine(cur()->v)][perf_set[TRK]]);
+        }
         else if (page == PG_SAVE) { if (sv_field) sv_cur = (uint32_t)clampi((int32_t)sv_cur + e, 0, (int32_t)SOUND_NAME - 1); }
         else if (page >= PG_ENGINE && page <= PG_SCALE) page = (uint32_t)clampi((int32_t)page + e, PG_ENGINE, PG_SCALE);
     }
@@ -327,6 +354,9 @@ static void app_main(void)
         }
 
         b = fm1_input_edges(&rel);
+        if ((b >> BTN_HOME & 1u) && !(fm1_in.buttons >> BTN_HOME & 1u)) home_keys = 0;   /* (a tap already over: keys_in never saw it down) */
+        b &= ~(1u << BTN_HOME);                 /* (0.10) HOME acts when it is let go, unless a key was a command meanwhile */
+        if ((rel >> BTN_HOME & 1u) && !home_keys) b |= 1u << BTN_HOME;
         if (b >> BTN_PLAY & 1u) tr_play();
         if (b >> BTN_REC & 1u) tr_rec();
         if (b & (1u << BTN_OCT_DOWN | 1u << BTN_OCT_UP)) {

@@ -304,6 +304,7 @@ static void rw_rule(int32_t seg, uint32_t knob, uint32_t level)
 
 /* prism: -1 none, else the level its rays show (the play page: the title smaller, the beam behind it), at step ph;
  * -2: no prism and the title in the small font (0.5.2: the browser's PRESETS) */
+static int32_t rw_hdr_dots = -1;                /* (0.10) the play page: which of its four sets of knobs (-1: no dots) */
 static void rw_header(const char *title, uint16_t tc, const char *sub, const char *tag, int32_t prism, uint32_t ph)
 {
     uint32_t i;
@@ -313,6 +314,8 @@ static void rw_header(const char *title, uint16_t tc, const char *sub, const cha
     else cv_text(12, 2, &FONT_L, title, tc);
     cv_text(12, 32, &FONT_S, sub, RW_CREAM);
     if (tag && tag[0]) cv_text(228 - text_w(&FONT_S, tag), 32, &FONT_S, tag, RW_MUTED);
+    /* four small dots between the name and the tag, under the prism's strips: the set in the title's colour */
+    for (i = 0; i < 4u && rw_hdr_dots >= 0; i++) cv_rect(126 + (int32_t)i * 8, 37, 4, 4, (int32_t)i == rw_hdr_dots ? tc : RW_RULE);
     for (i = 0; i < 6u; i++) cv_rect((int32_t)i * 40, 48, 40, 2, RW_SPECTRUM[i]);
     cv_blit(0, 0);
 }

@@ -44,14 +44,34 @@ static const page_t PAGE[NPAGE] = {
     [PG_SAVE] = {"SAVE", "", {G_NONE, G_NONE, G_NONE, G_NONE}},
     [PG_SEQ] = {"LOOPS", "", {G_NONE, G_NONE, G_NONE, G_NONE}},
 };
-/* the play page's four knobs, per engine */
+/* the play page's four knobs, per engine. (0.10) Four sets of them a track: ALGORITHM turns through the sets (it
+ * stops at the first and the last, so all the way left is always the first), each track remembers its own until the
+ * power goes. The first set is what the page had to 0.9; the others bring what the edit pages hold under the hands.
+ * Every knob is a value its engine reads: STRINGS has no sustain, drive or detune and DRUMS no swing to offer */
+#define NPERF 4u
 typedef struct { int8_t p; const char *label; } perf_t;
-static const perf_t PERF[NENGINE][4] = {
-    [EG_POLY] = {{SP_CUTOFF, "CUTOFF"}, {SP_RESO, "RESONANCE"}, {SP_L_FADE, "RELEASE"}, {SP_ECHO_MIX, "ECHO"}},
-    [EG_LEAD] = {{SP_CUTOFF, "CUTOFF"}, {SP_RESO, "RESONANCE"}, {SP_GLIDE, "GLIDE"}, {SP_ECHO_MIX, "ECHO"}},
-    [EG_STRINGS] = {{SP_CUTOFF, "TONE"}, {SP_E3, "ENSEMBLE"}, {SP_L_FADE, "RELEASE"}, {SP_ROOM_MIX, "REVERB"}},
-    [EG_DRUMS] = {{SP_E2, "TUNE"}, {SP_E3, "DECAY"}, {SP_CUTOFF, "TONE"}, {SP_PUSH, "DRIVE"}},
+#define PERF_FX {{SP_ECHO_TIME, "ECHO TIME"}, {SP_ECHO_FB, "FEEDBACK"}, {SP_CHO_MIX, "CHORUS"}, {SP_ROOM_MIX, "REVERB"}}
+#define PERF_FILTER {{SP_CONTOUR, "CONTOUR"}, {SP_C_RISE, "F ATTACK"}, {SP_C_FALL, "F DECAY"}, {SP_PUSH, "DRIVE"}}
+#define PERF_MOD {{SP_LFO_RATE, "LFO RATE"}, {SP_LFO_CUT, "LFO DEPTH"}, {SP_LFO_PITCH, "VIBRATO"}, {SP_LFO_WIDTH, "PWM"}}
+static const perf_t PERF[NENGINE][NPERF][4] = {
+    [EG_POLY] = {{{SP_CUTOFF, "CUTOFF"}, {SP_RESO, "RESONANCE"}, {SP_L_FADE, "RELEASE"}, {SP_ECHO_MIX, "ECHO"}}, PERF_FILTER, PERF_MOD, PERF_FX},
+    [EG_LEAD] = {{{SP_CUTOFF, "CUTOFF"}, {SP_RESO, "RESONANCE"}, {SP_GLIDE, "GLIDE"}, {SP_ECHO_MIX, "ECHO"}}, PERF_FILTER, PERF_MOD, PERF_FX},
+    [EG_STRINGS] = {{{SP_CUTOFF, "TONE"}, {SP_E3, "ENSEMBLE"}, {SP_L_FADE, "RELEASE"}, {SP_ROOM_MIX, "REVERB"}},
+                    {{SP_L_RISE, "ATTACK"}, {SP_E1, "8 FT"}, {SP_E2, "4 FT"}, {SP_VEL_LEVEL, "TOUCH"}},
+                    {{SP_LFO_PITCH, "VIBRATO"}, {SP_LFO_RATE, "VIB RATE"}, {SP_LFO_WAIT, "VIB DELAY"}, {SP_BEND, "BEND"}},
+                    {{SP_ECHO_MIX, "ECHO"}, {SP_ECHO_TIME, "ECHO TIME"}, {SP_CHO_MIX, "CHORUS"}, {SP_ROOM_TIME, "RVB DECAY"}}},
+    [EG_DRUMS] = {{{SP_E2, "TUNE"}, {SP_E3, "DECAY"}, {SP_CUTOFF, "TONE"}, {SP_PUSH, "DRIVE"}},
+                  {{SP_E1, "KIT"}, {SP_LEVEL, "VOLUME"}, {SP_CHO_MIX, "CHORUS"}, {SP_ROOM_MIX, "REVERB"}},
+                  {{SP_ECHO_MIX, "ECHO"}, {SP_ECHO_TIME, "ECHO TIME"}, {SP_ECHO_FB, "FEEDBACK"}, {SP_ECHO_TONE, "ECHO TONE"}},
+                  {{SP_ROOM_MIX, "REVERB"}, {SP_ROOM_TIME, "RVB DECAY"}, {SP_ROOM_DAMP, "DAMPING"}, {SP_ROOM_PRE, "PREDELAY"}}},
 };
+static const char *const PERF_NAME[NENGINE][NPERF] = {   /* (the toast when ALGORITHM turns) */
+    [EG_POLY] = {"1 PLAY", "2 FILTER", "3 MODULATION", "4 EFFECTS"},
+    [EG_LEAD] = {"1 PLAY", "2 FILTER", "3 MODULATION", "4 EFFECTS"},
+    [EG_STRINGS] = {"1 PLAY", "2 REGISTERS", "3 VIBRATO", "4 EFFECTS"},
+    [EG_DRUMS] = {"1 PLAY", "2 KIT", "3 ECHO", "4 ROOM"},
+};
+static uint8_t perf_set[NTRK];                  /* which set each track's play page shows */
 static const char TRK_L[NTRK] = {'A', 'B', 'C', 'D'};
 static const uint16_t TRK_C[NTRK] = {RW_GREEN, RW_BLUE, RW_YELLOW, RW_ORANGE};
 
@@ -119,7 +139,7 @@ static void set_changed(void) { store_mark(ST_SET); set_apply(); }
 typedef struct { const char *label; char val[16]; const char *unit; uint32_t present; } rd_t;
 static int32_t page_slot(uint32_t pg, uint32_t i)
 {
-    return pg == PG_PERFORM ? PERF[sp_engine(cur()->v)][i & 3u].p : PAGE[pg % NPAGE].p[i & 3u];
+    return pg == PG_PERFORM ? PERF[sp_engine(cur()->v)][perf_set[set.trk % NTRK] % NPERF][i & 3u].p : PAGE[pg % NPAGE].p[i & 3u];
 }
 static void fmt_pct127(char *s, uint32_t v) { fmt_u(s, (v * 100u + 63u) / 127u); }
 static void rd_get(uint32_t pg, uint32_t i, rd_t *r)
@@ -133,7 +153,7 @@ static void rd_get(uint32_t pg, uint32_t i, rd_t *r)
     if (p >= 0) {
         if (p >= SP_E1 && p <= SP_E3 && sp_engine(sv) == EG_POLY) return;   /* (the poly voice has no values of its own) */
         r->present = 1;
-        r->label = pg == PG_PERFORM ? PERF[sp_engine(sv)][i & 3u].label : sp_def(sv, (uint32_t)p)->label;
+        r->label = pg == PG_PERFORM ? PERF[sp_engine(sv)][perf_set[set.trk % NTRK] % NPERF][i & 3u].label : sp_def(sv, (uint32_t)p)->label;
         if (pg == PG_PERFORM && p == SP_CUTOFF && sp_engine(sv) >= EG_STRINGS) { fmt_u(r->val, (sv[p] * 100u + 127u) / 254u); r->unit = "%"; }
         else r->unit = sp_text(sv, (uint32_t)p, sv[p], r->val);
         return;
@@ -400,7 +420,8 @@ static void draw_classic(void)
         tc = RW_CREAM;
     } else { scat(title, "SAVE"); sub[0] = 0; scat(sub, "STORE CURRENT SOUND"); tag[0] = 0; tc = RW_YELLOW; }
     rays = prism_story(page == PG_BROWSER ? RW_BO_MID : RW_HP_MID, &k_prism);
-    h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
+    rw_hdr_dots = pr_on ? (int32_t)(perf_set[TRK] % NPERF) : -1;
+    h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u + (uint32_t)(rw_hdr_dots + 1) * 7919u, title), sub), tag) | 1u;
     if (h != k_hdr) {
         k_hdr = h; sent++;
         rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER ? -2 : -1, pr_ph);
@@ -483,7 +504,7 @@ static void draw_classic(void)
             if (sq_rec == RS_WRITING) scat(f, "REC  "); else if (sq_run) scat(f, "PLAY  ");
             if (set.oct) { scat(f, "OCT"); scat(f, set.oct < 0 ? "-" : "+"); fmt_u(f + slen(f), (uint32_t)(set.oct < 0 ? -set.oct : set.oct)); scat(f, "  "); }
             if (f[0]) { f[slen(f) - 2u] = 0; fc = RW_CREAM; }
-            else scat(f, "ALGO: ENGINE  SELECT: TRACK");
+            else scat(f, "ALGO: KNOBS  SELECT: TRACK");
         }
         h = rw_hash(fc, f) | 1u;
         if (h != k_foot) { k_foot = h; if (page == PG_BROWSER && !toasting()) rw_footer_small(f, fc); else rw_footer(f, fc); }

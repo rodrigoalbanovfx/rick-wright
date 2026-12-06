@@ -6,7 +6,7 @@ Originally forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by 
 **An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute,
 GPL-3.0-only.
 
-Status: **0.9.3, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
+Status: **0.10, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
 Wright's own code; it runs on the platform it was forked with (hardware layer, loader, USB, MIDI, display driver,
 updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
@@ -36,9 +36,9 @@ updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
 | Control | What it does |
 |---|---|
-| **HOME** | the play page; again: the mixer (SELECT: its row) |
+| **HOME** | the play page; again: the mixer (SELECT: its row). Held, with a black key: OP1 the track's HOLD, MONO / POLY the play mode; no key sounds meanwhile |
 | **SELECT** | the track under the keys, A - D |
-| **ALGORITHM** | play page: the engine; edit pages: the next / previous page |
+| **ALGORITHM** | play page: the four sets of knobs (PLAY and three more, per engine); edit pages: the next / previous page |
 | **PRESETS** | the browser: the sound is heard at once; SEL keeps it, HOME takes it back, SELECT changes bank |
 | **KNOB 1 - 4** | the page's four values |
 | **EDIT / ENV / LFO / FX** | the sound's pages: ENGINE, OSC 1, OSC 2, VOICE, OSC MOD, FILTER, FILTER + / FILTER ENV, AMP ENV / LFO, LFO DEST, LFO + / ECHO, REVERB, CHORUS |
@@ -68,7 +68,7 @@ RESTORING and starts again by itself. Stop the transport first. The protocol is 
 
 ```
 tests/run_host.sh                                   # the instrument on a computer: sound as WAV, screens as PNG
-tools/build.py --release 0.9.3 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.9.3.fwsc
+tools/build.py --release 0.10 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.10.fwsc
 ```
 
 The toolchain is JieLi's pi32v2 clang (`tools/get_toolchain.sh`); the package needs three files of the AC79 SDK

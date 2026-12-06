@@ -1,5 +1,26 @@
 # Changelog
 
+## Rick Wright 0.10 - 2026-12-06 (the play page's knobs, HOME and a key)
+
+- **The play page has four sets of knobs a track.** ALGORITHM turns through them (it stops at the first and the
+  last; the name of the set shows for a moment, four small dots by the program's name say which it is); each
+  track keeps its own until the power goes. The first set is the page as it was. LEAD and POLY: 1 PLAY (cutoff,
+  resonance, glide or release, echo), 2 FILTER (contour, filter attack, filter decay, drive), 3 MODULATION (LFO
+  rate, LFO depth on the filter, vibrato, PWM), 4 EFFECTS (echo time, feedback, chorus, reverb). STRINGS: 1 PLAY
+  (tone, ensemble, release, reverb), 2 REGISTERS (attack, 8 ft, 4 ft, touch), 3 VIBRATO (vibrato, its rate, its
+  delay, bend), 4 EFFECTS (echo, echo time, chorus, reverb decay). DRUMS: 1 PLAY (tune, decay, tone, drive), 2 KIT
+  (kit, volume, chorus, reverb), 3 ECHO (echo, time, feedback, tone), 4 ROOM (reverb, decay, damping, predelay).
+  Every knob is a value its engine reads: STRINGS has no sustain, drive, detune or LFO on its tone, DRUMS no
+  swing or tone per piece - those would be new engine work.
+- **ENGINE is no longer on the play page's ALGORITHM**: it is the first knob of EDIT's first page, as before.
+- **HOME held and a key**: the key printed OP1 (F#3, the first black key) switches the track's HOLD; MONO (C#5)
+  and POLY (D#5) set the POLY engine's play mode (LEAD is always mono, STRINGS and DRUMS always sound every key:
+  they say so). While HOME is held no key sounds. HOME by itself now acts when it is let go, and only if no key
+  was pressed meanwhile. SEL on the play page no longer switches HOLD (on the ARP page it still does).
+- The identity's two digits are the NN of 0.NN: `FM-1_4310` (0.9.x was 4309). `tools/build.py` refuses 1.0 until
+  it is given its own rule.
+- No sound changes: all 58 programs render as in 0.9.3. The update loader is 0.9.1's byte for byte.
+
 ## Rick Wright 0.9.3 - 2026-12-06 (every engine comes in at its own level)
 
 - **A change of ENGINE starts the new engine from its own voice.** To 0.9.2 only the engine's three values started

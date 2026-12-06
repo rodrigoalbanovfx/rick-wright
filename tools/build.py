@@ -54,7 +54,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_4300"               # Rick Wright: 43XY for X.Y (OberVave's own is 95XY; 43 = 1943, Richard Wright's year)
+PRODUCT = "FM-1_4300"               # Rick Wright: 43NN for 0.NN - 4309 is 0.9, 4310 is 0.10 (OberVave's own is 95XY; 43 = 1943, Richard Wright's year)
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
 BOARD_PREFIX = {"fm1": "FM-1_43", "smk37": "SMK-37 Pro_43"}   # identity: prefix + major + minor (00: a dev build; the loader is ota-FM-1_900 whatever this is)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}       # the FM-1 build gets no new flag (byte-identical)
@@ -319,11 +319,13 @@ def main():
         PRODUCT = BOARD_PREFIX[BOARD] + "00"
         suffix += "-" + model
     name = f"rick-wright{suffix}.fwsc"
-    if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)
-        m = re.fullmatch(r"(\d)\.(\d)(\.\d)?(-[A-Za-z0-9]+)?", a.release)
+    if a.release:                   # the identity has room for two digits: the NN of 0.NN (a .Z only in the text)
+        m = re.fullmatch(r"(\d)\.(\d{1,2})(\.\d)?(-[A-Za-z0-9]+)?", a.release)
         if not m:
-            raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z or X.Y-suffix, one digit each")
-        PRODUCT = BOARD_PREFIX[BOARD] + m[1] + m[2]
+            raise SystemExit(f"--release {a.release}: use 0.N, 0.NN, with .Z or -suffix if wanted")
+        if m[1] != "0":             # (to 0.9 it read as X and Y, which was the same thing; 1.0 needs its own rule: 4310 is 0.10)
+            raise SystemExit(f"--release {a.release}: the identity FM-1_43NN holds 0.NN only; give 1.0 and later their rule first")
+        PRODUCT = BOARD_PREFIX[BOARD] + "%02d" % int(m[2])
         VERSION = m[1] + "." + m[2] + (m[3] or "")
         name = f"rick-wright-{a.release}{suffix}.fwsc"
     fm1pkg_make.SDK = a.sdk
