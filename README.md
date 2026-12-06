@@ -6,7 +6,7 @@ Originally forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by 
 **An open firmware for the M-VAVE FM-1 after the keyboards of Richard Wright.** A non-commercial tribute,
 GPL-3.0-only.
 
-Status: **0.12.1, a build for one unit.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
+Status: **0.13.** The instrument - voices, effects, mixer, loops, storage, pages - is Rick
 Wright's own code; it runs on the platform it was forked with (hardware layer, loader, USB, MIDI, display driver,
 updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 
@@ -34,6 +34,8 @@ updater, build tools, host simulator), credited in [LICENSING.md](LICENSING.md).
 - **A render meter** on the GLOBAL page: the audio interrupt's time as a share of its 5,804 us block.
 
 ## The panel
+
+One page to print: [docs/cheatsheet.pdf](docs/cheatsheet.pdf) (A4 landscape; the source is docs/cheatsheet.html).
 
 | Control | What it does |
 |---|---|
@@ -65,7 +67,7 @@ played; held HOME shows only these.
 
 ## Storage and updates
 
-Its own package identity (`FM-1_43XY`; this build `FM-1_4309`) and its own storage formats. Programs, patterns and
+Its own package identity (`FM-1_43XY`; this build `FM-1_4313`) and its own storage formats. Programs, patterns and
 settings of Rick Wright 0.2 - 0.7 are converted the first time 0.8 or later starts (a pattern's steps become a loop of notes).
 Data saved by other firmwares is not read: each region starts empty and is overwritten at the first save.
 
@@ -78,7 +80,7 @@ RESTORING and starts again by itself. Stop the transport first. The protocol is 
 
 ```
 tests/run_host.sh                                   # the instrument on a computer: sound as WAV, screens as PNG
-tools/build.py --release 0.12.1 --sdk <AC79 SDK>     # the device package: build/rick-wright-0.12.1.fwsc
+tools/build.py --release 0.13 --sdk <AC79 SDK>       # the device package: build/rick-wright-0.13.fwsc
 ```
 
 The toolchain is JieLi's pi32v2 clang (`tools/get_toolchain.sh`); the package needs three files of the AC79 SDK

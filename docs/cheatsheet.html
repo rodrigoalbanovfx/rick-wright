@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Rick Wright for the FM-1: cheat sheet</title>
+<style>
+@page { size: A4 landscape; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #0b0a09; }
+body { width: 297mm; height: 210mm; padding: 9mm 11mm 8mm; color: #efe6d6;
+  font: 7.7pt/1.22 "Consolas", "DejaVu Sans Mono", monospace; overflow: hidden; }
+header { display: flex; align-items: baseline; gap: 14px; border-bottom: 1px solid #3a342d; padding-bottom: 5px; }
+h1 { margin: 0; font-size: 21pt; letter-spacing: 3px; font-weight: 600; }
+.sub { color: #9c9180; }
+.spectrum { height: 3px; margin: 0 0 7px; background:
+  linear-gradient(90deg,#ff5b4e 0 16.6%,#fca44c 0 33.3%,#f5d453 0 50%,#78d38a 0 66.6%,#5aa9f0 0 83.3%,#a985f2 0); }
+.grid { display: grid; grid-template-columns: 1.25fr 0.95fr 0.95fr; gap: 7mm; margin-top: 6px; }
+h2 { font-size: 9.4pt; margin: 0 0 4px; letter-spacing: 1.5px; color: #fca44c; font-weight: 600; }
+section { margin-bottom: 7px; }
+table { border-collapse: collapse; width: 100%; }
+td, th { padding: 1.2px 4px 1.2px 0; vertical-align: top; text-align: left; }
+th { color: #9c9180; font-weight: normal; border-bottom: 1px solid #3a342d; }
+tr + tr td { border-top: 1px solid #1f1c19; }
+.k { color: #fff8ea; font-weight: 600; white-space: nowrap; }
+.poly { color: #5aa9f0; } .lead { color: #fca44c; } .str { color: #f5d453; } .drm { color: #78d38a; }
+.note { color: #9c9180; }
+.keys { display: flex; gap: 2px; margin: 3px 0 4px; }
+.keys span { flex: 1; text-align: center; border: 1px solid #3a342d; padding: 2px 0; font-size: 7.2pt; color: #9c9180; }
+.keys span.on { border-color: #fca44c; color: #fff8ea; }
+footer { position: absolute; bottom: 6mm; left: 11mm; right: 11mm; color: #6f665a; font-size: 7.2pt;
+  display: flex; justify-content: space-between; }
+</style>
+<body>
+<header><h1>RICK WRIGHT</h1><span class="sub">for the M-VAVE FM-1 &middot; cheat sheet for firmware 0.13</span></header>
+<div class="spectrum"></div>
+
+<div class="grid">
+<div>
+<section>
+<h2>PLAY PAGE</h2>
+<table>
+<tr><td class="k">HOME</td><td>play page; again: the mixer. Acts when released</td></tr>
+<tr><td class="k">SELECT</td><td>turn: the track under the keys, A to D</td></tr>
+<tr><td class="k">ALGORITHM</td><td>turn: the four knob sets (fully left = set 1)</td></tr>
+<tr><td class="k">PRESETS</td><td>turn: browse; the sound plays at once. SEL keeps it, HOME takes it back, SELECT changes bank</td></tr>
+<tr><td class="k">KNOB 1 to 4</td><td>the four values of the set shown; the band below draws the knob you turn</td></tr>
+<tr><td class="k">OCT</td><td>the keys an octave down / up</td></tr>
+</table>
+</section>
+<section>
+<h2>KNOB SETS (ALGORITHM)</h2>
+<table>
+<tr><th></th><th>1 PLAY</th><th>2</th><th>3</th><th>4 EFFECTS</th></tr>
+<tr><td class="k lead">LEAD</td><td>cutoff, reso, glide, echo</td><td>FILTER: contour, attack, decay, drive</td><td>MOD: LFO rate, depth, vibrato, PWM</td><td>echo time, feedback, chorus, reverb</td></tr>
+<tr><td class="k poly">POLY</td><td>cutoff, reso, release, echo</td><td>FILTER: as LEAD</td><td>MOD: as LEAD</td><td>as LEAD</td></tr>
+<tr><td class="k str">STRINGS</td><td>tone, ensemble, release, reverb</td><td>SHAPE: attack, sustain, brightness, drive</td><td>MOTION: vibrato, ensemble speed, LFO &gt; tone, detune</td><td>echo, echo time, chorus, reverb decay</td></tr>
+<tr><td class="k drm">DRUMS</td><td>tune, decay, tone, drive</td><td>KIT: kit, volume, chorus, reverb</td><td>ECHO: echo, time, feedback, tone</td><td>ROOM: reverb, decay, damping, predelay</td></tr>
+</table>
+</section>
+<section>
+<h2>HOME + BLACK KEY</h2>
+<div class="keys"><span class="on">OP1</span><span class="on">OP2</span><span class="on">OP3</span><span>OP4</span><span>OP5</span><span class="on">OP6</span><span>PIT</span><span>GLO</span><span class="on">MONO</span><span class="on">POLY</span><span></span></div>
+<table>
+<tr><td class="k">HOME + OP1</td><td>HOLD on / off for the track (keys keep sounding when released)</td></tr>
+<tr><td class="k">HOME + OP2</td><td>mute the loop's selected layer (the last pass, or the one picked in LAYERS)</td></tr>
+<tr><td class="k">HOME + OP3</td><td>solo the selected layer</td></tr>
+<tr><td class="k">HOME + OP6</td><td>click on / off</td></tr>
+<tr><td class="k">HOME + MONO</td><td>one note at a time (POLY engine)</td></tr>
+<tr><td class="k">HOME + POLY</td><td>chords (POLY engine). LEAD is always mono; STRINGS and DRUMS sound every key</td></tr>
+</table>
+<p class="note">While HOME is held the keys do not sound. These keys glow while what they set is on.</p>
+</section>
+</div>
+
+<div>
+<section>
+<h2>SOUND PAGES</h2>
+<table>
+<tr><td class="k">EDIT</td><td>ENGINE (choose LEAD / POLY / STRINGS / DRUMS here), OSC 1, OSC 2, VOICE, OSC MOD, FILTER, FILTER +</td></tr>
+<tr><td class="k">ENV</td><td>FILTER ENV, AMP ENV</td></tr>
+<tr><td class="k">LFO</td><td>LFO, LFO DEST, LFO +</td></tr>
+<tr><td class="k">FX</td><td>ECHO, REVERB, CHORUS (they belong to the sound)</td></tr>
+<tr><td class="k">ALGORITHM</td><td>on these pages: next / previous page</td></tr>
+</table>
+<p class="note">A new engine starts from its own voice at the same loudness; the effects stay. Turn back without touching anything and the sound you had returns.</p>
+</section>
+<section>
+<h2>ARPEGGIATOR</h2>
+<table>
+<tr><td class="k">ARP</td><td>opens its page; ARP again: on / off</td></tr>
+<tr><td class="k">KNOB 1</td><td>order: UP, DOWN, UP/DN, RANDOM, PLAYED</td></tr>
+<tr><td class="k">KNOB 2</td><td>speed against the tempo: 1/16 fast, 1/8, 1/4 slower</td></tr>
+<tr><td class="k">KNOB 3</td><td>octaves it climbs (2 or 3: one key becomes a run)</td></tr>
+<tr><td class="k">KNOB 4</td><td>gate: short to tied</td></tr>
+<tr><td class="k">SEL</td><td>on the ARP page: hold the keys</td></tr>
+</table>
+<p class="note">It plays the keys you hold: hold a chord. The tempo is on GLO &gt; CLOCK.</p>
+</section>
+<section>
+<h2>GLOBAL (GLO)</h2>
+<table>
+<tr><td class="k">OUTPUT</td><td>the sound's volume and trim, the limiter</td></tr>
+<tr><td class="k">GLOBAL</td><td>MIDI channel, tune, octave, version; the CPU meter (SEL resets it)</td></tr>
+<tr><td class="k">CLOCK</td><td>TEMPO, CLICK (OFF / REC / ON), MIDI sync</td></tr>
+<tr><td class="k">SCALE</td><td>key, scale, chords, tuning</td></tr>
+<tr><td class="k">DRIVE</td><td>the mixer's drive send</td></tr>
+</table>
+</section>
+</div>
+
+<div>
+<section>
+<h2>LOOPS (SEQ)</h2>
+<table>
+<tr><td class="k">SEQ</td><td>PHRASE (record a loop on this track); again: PLAY OVER (all four tracks)</td></tr>
+<tr><td class="k">REC</td><td>arm; the pass starts after the count-in. REC again: end the pass</td></tr>
+<tr><td class="k">PLAY</td><td>start / stop</td></tr>
+<tr><td class="k">REC held 1 s</td><td>take the last pass back (again: the one before)</td></tr>
+<tr><td class="k">PLAY + REC 1.5 s</td><td>clear every loop and the tempo</td></tr>
+<tr><td class="k">KNOB 1 to 4</td><td>mute the four loops</td></tr>
+<tr><td class="k">EDIT</td><td>LOOP SET (length: FREE or 1 to 16 bars, count-in); again: FEEL (grid, quantize)</td></tr>
+<tr><td class="k">EDIT held</td><td>LOOP TOOLS: undo pass, layers, clear loop, fix notes, library</td></tr>
+<tr><td class="k">LAYERS</td><td>SELECT: a layer; K1 mute, K2 solo, SEL delete (asks first)</td></tr>
+<tr><td class="k">SEL</td><td>loop picker: a library entry starts on the next bar</td></tr>
+<tr><td class="k">GLO / SAVE</td><td>tempo / save to the library</td></tr>
+</table>
+<p class="note">FREE: the first loop starts on your first note and ends at REC; its length sets the tempo. Each pass is a layer, 16 at most.</p>
+</section>
+<section>
+<h2>SAVE A SOUND</h2>
+<table>
+<tr><td class="k">SAVE</td><td>open; SELECT: the place (USER bank), SEL: name / place, ALGORITHM: the letter, SELECT: its character</td></tr>
+<tr><td class="k">SAVE again</td><td>store it</td></tr>
+</table>
+</section>
+<section>
+<h2>BANKS</h2>
+<table>
+<tr><td class="k">1 DAWN</td><td>1 to 24, signature sounds</td></tr>
+<tr><td class="k">2 PRISM</td><td>25 to 48</td></tr>
+<tr><td class="k">3 BEAT</td><td>49 to 58, drum kits</td></tr>
+<tr><td class="k">4 USER</td><td>59 to 99, yours</td></tr>
+</table>
+</section>
+<section>
+<h2>BACKUP</h2>
+<p>Open <span class="k">tools/rw_backup.html</span> in Chrome or Edge with the FM-1 on USB: SAVE A BACKUP writes one file, WRITE A BACKUP BACK restores it. Stop the transport first.</p>
+</section>
+</div>
+</div>
+<footer><span>Rick Wright, by Arctecto &middot; GPL-3.0 &middot; github.com/rodrigoalbanovfx/rick-wright</span><span>A tribute; not made or endorsed by Pink Floyd.</span></footer>
+</body>
+</html>

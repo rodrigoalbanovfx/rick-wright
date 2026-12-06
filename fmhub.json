@@ -7,5 +7,6 @@
   ],
   "image": "docs/card.png",
   "color": "#FCA44C",
-  "sounds": "own"
+  "sounds": "own",
+  "cheat": "https://github.com/rodrigoalbanovfx/rick-wright/blob/main/docs/cheatsheet.pdf"
 }
