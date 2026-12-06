@@ -64,7 +64,7 @@ static const uint8_t PF_COMF_NUMB[] = {STRINGS(120, 100, 127),
 static const uint8_t PF_TIME[] = {P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 116, P_O2_WAVE, W_PLS, P_O2_PW, 12, P_O2_SEMI, 48,
     P_O2_LVL, 34, P_O2_FINE, 64, P_FTYPE, F_LP24, P_CUTOFF, 54, P_RESO, 4, P_FENV_AMT, 98, P_KEYTRK, 96,
     P_FA, 0, P_FD, 74, P_FS, 16, P_FR, 68, P_AA, 0, P_AD, 100, P_AS, 22, P_AR, 76, P_VEL_FLT, 105, P_VEL_AMP, 95,
-    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 88, P_LFO_PHASE, LP_SPREAD, P_LFO_AMP, 26, P_VINTAGE, 20, P_SPREAD, 80, P_VOLUME, 112, X};
+    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 88, P_LFO_PHASE, LP_SPREAD, P_LFO_AMP, 26, P_VINTAGE, 20, P_SPREAD, 80, P_VOLUME, 119, X};
 /* 8 GREAT GIG (poly): a drawbar organ - two square waves an octave apart, no contour, a slow rotor in level and pitch */
 static const uint8_t PF_GREAT_GIG[] = {P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 110, P_O2_WAVE, W_PLS, P_O2_PW, 64, P_O2_SEMI, 36,
     P_O2_LVL, 80, P_O2_FINE, 64, P_FTYPE, F_LP12, P_CUTOFF, 84, P_RESO, 0, P_FENV_AMT, 64, P_KEYTRK, 64,
@@ -119,7 +119,7 @@ static const uint8_t PF_ASTRONOMY[] = {P_O1_WAVE, W_BOTH, P_O1_PW, 50, P_O1_LVL,
     P_LFO_SHAPE, L_TRI, P_LFO_RATE, 100, P_LFO_PHASE, LP_SYNC, P_LFO_PITCH, 22, P_LFO_AMP, 20, P_VINTAGE, 20, P_SPREAD, 40, P_VOLUME, 95, X};
 /* 17 SAUCERFUL (STRINGS): the 8' register alone, dark and slow - a choir of reeds for long chords */
 static const uint8_t PF_SAUCERFUL[] = {STRINGS(124, 0, 110),
-    P_CUTOFF, 72, P_AA, 84, P_AR, 92, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 123, X};
+    P_CUTOFF, 72, P_AA, 84, P_AR, 92, P_VEL_AMP, 0, P_LFO_PITCH, 0, P_MOD_DEPTH, 0, P_VOLUME, 127, X};
 /* 18 ATOM HEART (poly): a brass section - two saws, the filter opening on the attack, vibrato late in the note */
 static const uint8_t PF_ATOM_HEART[] = {P_O1_WAVE, W_SAW, P_O1_LVL, 110, P_O2_WAVE, W_SAW, P_O2_LVL, 104, P_O2_FINE, 72,
     P_FTYPE, F_LP24, P_CUTOFF, 50, P_RESO, 12, P_FENV_AMT, 106, P_KEYTRK, 60, P_FA, 52, P_FD, 78, P_FS, 50, P_FR, 60,

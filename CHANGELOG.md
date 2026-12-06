@@ -1,5 +1,12 @@
 # Changelog
 
+## Rick Wright 0.5.6 – 2026-12-05
+
+- TIME and SAUCERFUL louder, by their owner's ear, over the bank's peak ceiling: TIME VOLUME 112 > 119 (+3.0 dB on
+  the A-weighted meter, sample peak -3.37 dBFS), SAUCERFUL 123 > 127, the top of the range (+1.6 dB, peak
+  -3.02 dBFS). The track's output stage rounds their hardest peaks more than before (it is a tanh, it never clips
+  hard). The other 56 programs sound as 0.5.5's bit for bit.
+
 ## Rick Wright 0.5.5 – 2026-12-05
 
 - **The bank measured with an A-weighted meter** (`anorm.py`: the A curve, 400 ms blocks, the blocks within 20 dB
