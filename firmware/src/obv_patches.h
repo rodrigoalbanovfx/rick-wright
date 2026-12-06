@@ -140,7 +140,7 @@ static const uint8_t PF_MAROONED[] = {LEAD(0, 0, 0),
     P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 110, P_O2_WAVE, W_OFF, P_O2_LVL, 0,
     P_CUTOFF, 70, P_RESO, 10, P_FENV_AMT, 70, P_KEYTRK, 100, P_FA, 30, P_FD, 80, P_FS, 100, P_FR, 70,
     P_AA, 24, P_AD, 70, P_AS, 127, P_AR, 70, P_GLIDE, 72, P_BEND, 12, P_VEL_FLT, 20, P_VEL_AMP, 30,
-    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 88, P_MOD_DEPTH, 18, P_VINTAGE, 10, P_SPREAD, 0, P_VOLUME, 101, X};
+    P_LFO_SHAPE, L_TRI, P_LFO_RATE, 88, P_MOD_DEPTH, 18, P_VINTAGE, 10, P_SPREAD, 0, P_VOLUME, 102, X};
 /* 22 HIGH HOPES (poly): a bell - cross-modulation for the clang, no sustain, a long ring */
 static const uint8_t PF_HIGH_HOPES[] = {P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 100, P_O2_WAVE, W_SAW, P_O2_SEMI, 41, P_O2_LVL, 30,
     P_XMOD, 85, P_FTYPE, F_LP12, P_CUTOFF, 104, P_RESO, 5, P_FENV_AMT, 90, P_KEYTRK, 100, P_FA, 0, P_FD, 92, P_FS, 0, P_FR, 90,
@@ -203,12 +203,12 @@ static const uint8_t PF_FREE_FOUR[] = {LEAD(120, 60, 90),
     P_O1_WAVE, W_SAW, P_O1_LVL, 110, P_O2_WAVE, W_SAW, P_O2_LVL, 104, P_O2_SEMI, 24, P_O2_FINE, 72,
     P_CUTOFF, 60, P_RESO, 40, P_FENV_AMT, 84, P_KEYTRK, 60, P_FA, 0, P_FD, 70, P_FS, 60, P_FR, 50,
     P_AA, 2, P_AD, 70, P_AS, 120, P_AR, 40, P_GLIDE, 16, P_VEL_FLT, 30, P_VEL_AMP, 30, P_DRIVE, 70,
-    P_LFO_RATE, 88, P_MOD_DEPTH, 10, P_VINTAGE, 30, P_SPREAD, 0, P_VOLUME, 74, X};
+    P_LFO_RATE, 88, P_MOD_DEPTH, 10, P_VINTAGE, 30, P_SPREAD, 0, P_VOLUME, 77, X};
 /* 34 PIGS (poly, mono): a voice - a resonant band-pass swept by the contour and a slow LFO, one note at a time */
 static const uint8_t PF_PIGS[] = {P_MODE, M_MONO, P_O1_WAVE, W_SAW, P_O1_LVL, 110, P_O2_WAVE, W_PLS, P_O2_PW, 30, P_O2_LVL, 90,
     P_O2_FINE, 68, P_FTYPE, F_BP12, P_CUTOFF, 56, P_RESO, 80, P_FENV_AMT, 110, P_KEYTRK, 50, P_FA, 30, P_FD, 64, P_FS, 40, P_FR, 50,
     P_LFO_SHAPE, L_TRI, P_LFO_RATE, 80, P_LFO_FLT, 30, P_AA, 4, P_AD, 70, P_AS, 120, P_AR, 40, P_GLIDE, 20, P_DRIVE, 30,
-    P_VEL_FLT, 60, P_VINTAGE, 20, P_SPREAD, 20, P_VOLUME, 109, X};
+    P_VEL_FLT, 60, P_VINTAGE, 20, P_SPREAD, 20, P_VOLUME, 108, X};
 /* 35 BRICK PT 2 (poly): a clavinet - narrow pulses, the filter snapping shut, key tracking full, dying away under the finger */
 static const uint8_t PF_BRICK_PT_2[] = {P_O1_WAVE, W_PLS, P_O1_PW, 22, P_O1_LVL, 110, P_O2_WAVE, W_PLS, P_O2_PW, 22, P_O2_LVL, 100,
     P_O2_FINE, 67, P_FTYPE, F_LP12, P_CUTOFF, 66, P_RESO, 44, P_FENV_AMT, 100, P_KEYTRK, 120, P_FA, 0, P_FD, 66, P_FS, 10, P_FR, 34,
@@ -248,7 +248,7 @@ static const uint8_t PF_TERMINAL_F[] = {P_O1_WAVE, W_PLS, P_O1_PW, 50, P_O1_LVL,
 /* 43 CLUSTER 1 (poly): soft piano-like keys - a saw and a thin pulse above, struck and decaying, all in the touch */
 static const uint8_t PF_CLUSTER_1[] = {P_O1_WAVE, W_SAW, P_O1_LVL, 115, P_O2_WAVE, W_PLS, P_O2_PW, 26, P_O2_SEMI, 36, P_O2_LVL, 50,
     P_O2_FINE, 66, P_FTYPE, F_LP24, P_CUTOFF, 60, P_RESO, 8, P_FENV_AMT, 100, P_KEYTRK, 100, P_FA, 0, P_FD, 76, P_FS, 14, P_FR, 66,
-    P_AA, 0, P_AD, 98, P_AS, 40, P_AR, 70, P_VEL_FLT, 110, P_VEL_AMP, 100, P_VINTAGE, 30, P_SPREAD, 70, P_VOLUME, 112, X};
+    P_AA, 0, P_AD, 98, P_AS, 40, P_AR, 70, P_VEL_FLT, 110, P_VEL_AMP, 100, P_VINTAGE, 30, P_SPREAD, 70, P_VOLUME, 117, X};
 /* 44 ALLONS-Y (poly): a plucked arpeggio, up and down in sixteenths - made for the echo */
 static const uint8_t PF_ALLONS_Y[] = {P_ARP_MODE, A_UPDN, P_ARP_DIV, D_16, P_ARP_OCT, 1, P_ARP_GATE, 60,
     P_O1_WAVE, W_SAW, P_O1_LVL, 106, P_O2_WAVE, W_PLS, P_O2_PW, 40, P_O2_LVL, 96, P_O2_FINE, 68,
@@ -269,7 +269,7 @@ static const uint8_t PF_AUTUMN_68[] = {P_MODE, M_DUAL, P_UNI_DET, 14, P_O1_WAVE,
 static const uint8_t PF_QUICKSILVR[] = {P_NOISE, 110, P_O1_WAVE, W_OFF, P_O2_WAVE, W_OFF, P_FTYPE, F_BP12, P_CUTOFF, 50, P_RESO, 84,
     P_FENV_AMT, 100, P_KEYTRK, 127, P_FA, 110, P_FD, 110, P_FS, 80, P_FR, 110, P_AA, 100, P_AD, 80, P_AS, 127, P_AR, 110,
     P_LFO_SHAPE, L_RND, P_LFO_RATE, 40, P_LFO_PHASE, LP_SPREAD, P_LFO_FLT, 30, P_VEL_FLT, 0, P_VEL_AMP, 20,
-    P_VINTAGE, 40, P_SPREAD, 127, P_VOLUME, 110, X};
+    P_VINTAGE, 40, P_SPREAD, 127, P_VOLUME, 109, X};
 /* 48 BIKE (poly, mono): clockwork - a sample-and-hold LFO throws the pitch and a ringing filter about */
 static const uint8_t PF_BIKE[] = {P_MODE, M_MONO, P_O1_WAVE, W_PLS, P_O1_PW, 64, P_O1_LVL, 110, P_O2_WAVE, W_OFF, P_O2_LVL, 0,
     P_FTYPE, F_LP12, P_CUTOFF, 60, P_RESO, 90, P_FENV_AMT, 64, P_KEYTRK, 0,

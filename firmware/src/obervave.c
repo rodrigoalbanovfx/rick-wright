@@ -1283,7 +1283,7 @@ static void draw_main(void)
     }
     h = rw_hash(rw_hash(rw_hash(tc + pr_on * 977u, title), sub), tag) | 1u;
     i = (uint32_t)rw_ray_lvl * 8u + (rw_ray_lvl ? rw_ray_dim / 64u : 0u);   /* (0.5.4) what the rays show */
-    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER && !br_bank_t ? -2 : -1, pr_ph); k_rule = 1; k_prism = pr_on ? i + 1u : 0u; t_fan = fm1_ms; }
+    if (h != k_hdr) { k_hdr = h; sent++; rw_header(title, tc, sub, tag, pr_on ? (int32_t)pr_lvl : page == PG_BROWSER ? -2 : -1, pr_ph);   /* (0.5.5) the bank's word in the title's size */ k_rule = 1; k_prism = pr_on ? i + 1u : 0u; t_fan = fm1_ms; }
     else if (pr_on && (k_prism != i + 1u || (rw_ray_lvl && pr_lvl && fm1_ms - t_fan >= 200u))) {   /* (0.5) the rays: a change, or their flicker */
         k_prism = i + 1u; t_fan = fm1_ms; rw_prism_fan(title, tc, (int32_t)pr_lvl, pr_ph);
     }

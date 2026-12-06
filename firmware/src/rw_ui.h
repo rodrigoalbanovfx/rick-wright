@@ -270,7 +270,7 @@ static void rw_splash_scene(void)
     rw_centre(183, &FONT_S, RW_TAGLINE, RW_CREAM);
     rw_centre(202, &FONT_S, "FIRMWARE " APP_VER " / GPL-3.0", RW_MUTED);
     cv_line(12, 220, 227, 220, RW_RULE);
-    rw_centre(223, &FONT_S, "BUILT ON OBERVAVE", RW_MUTED);
+    rw_text34((240 - text_w(&FONT_S, "BUILT ON OBERVAVE") * 3 / 4) / 2, 225, &FONT_S, "BUILT ON OBERVAVE", RW_MUTED);   /* (0.5.5) in the hints' size */
 }
 
 static void rw_splash(void)
@@ -294,7 +294,7 @@ typedef struct {
 /* (0.5.2) The browser's page, as drawn on the unit's own screen by its user:
  *   52..89    the number (FONT_L) and, on one line beside it, the engine and PREVIEW / LOADED
  *   90..122   the sound's name (FONT_L)
- *   124..170  the page's ornament: a prism in the middle and, when something sounds, the spectrum fanned out to the
+ *   120..166  the page's ornament (0.5.5: four rows higher, clear of the rule): a prism in the middle and, when something sounds, the spectrum fanned out to the
  *             rail - filled bands that fade towards their end
  *   172..210  the rule in the engine's colour, the two neighbours
  *   220..239  the hints on one line (FONT_S at three quarters)
@@ -302,16 +302,16 @@ typedef struct {
  * middle (112), a round of 25 steps (1.5 s); nothing leaves the prism in silence; with sound the fan comes out when
  * the comet arrives, its length by the level, a wave of light running out along it; after the sound it shrinks and
  * fades. Two strips, views of one scene:
- *   the comet  113 x 3 at (0, 147): 339 pixels, 0.5 ms of SPI; every 60 ms
- *   the fan    132 x 47 at (96, 124): 6,204 pixels, 8.3 ms; at a change of what it shows or, while there is sound,
+ *   the comet  113 x 3 at (0, 143): 339 pixels, 0.5 ms of SPI; every 60 ms
+ *   the fan    132 x 45 at (96, 122): 5,940 pixels, 7.9 ms; at a change of what it shows or, while there is sound,
  *              for the wave - never more often than every 100 ms, never in a pass that sent anything else, never
  *              in silence
  * All of it from the main loop (obervave.c draw_main). */
-#define RW_BO_Y 148                             /* the comet's row */
+#define RW_BO_Y 144                             /* the comet's row */
 #define RW_BO_FX 96                             /* the fan's strip */
-#define RW_BO_FY 124
+#define RW_BO_FY 122
 #define RW_BO_FW 132
-#define RW_BO_FH 47
+#define RW_BO_FH 45
 #define RW_BO_ROUND 150u
 #define RW_BO_MID 112u
 static void rw_bo_scene(int32_t ox, int32_t level, uint32_t ph)
@@ -321,9 +321,9 @@ static void rw_bo_scene(int32_t ox, int32_t level, uint32_t ph)
     rw_comet(ox, RW_BO_Y, (int32_t)(ph * 6u % RW_BO_ROUND), (int32_t)RW_BO_MID, level);
     for (i = 0; i < 6 && len; i++)              /* inside the glass the light opens already */
         cv_line(113 - ox, RW_BO_Y, 123 - ox, RW_BO_Y - 2 + i, rw_dim(RW_SPECTRUM[i], 120u * rw_ray_dim >> 8));
-    cv_line(112 - ox, 127, 89 - ox, 167, c);
-    cv_line(89 - ox, 167, 135 - ox, 167, c);
-    cv_line(135 - ox, 167, 112 - ox, 127, c);
+    cv_line(112 - ox, RW_BO_Y - 21, 89 - ox, RW_BO_Y + 19, c);
+    cv_line(89 - ox, RW_BO_Y + 19, 135 - ox, RW_BO_Y + 19, c);
+    cv_line(135 - ox, RW_BO_Y + 19, 112 - ox, RW_BO_Y - 21, c);
     for (dd = 0; dd < len; dd++) {              /* the fan, column by column: six bands, wider and fainter with the way */
         int32_t x = 125 + dd - ox, top = RW_BO_Y - 2 - dd / 10, w = 6 + (dd * 26) / 100;
         uint32_t fade = 256u - (uint32_t)dd * 150u / (uint32_t)len;

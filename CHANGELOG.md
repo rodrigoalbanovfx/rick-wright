@@ -1,5 +1,16 @@
 # Changelog
 
+## Rick Wright 0.5.5 – 2026-12-05
+
+- **The bank measured with an A-weighted meter** (`anorm.py`: the A curve, 400 ms blocks, the blocks within 20 dB
+  of the loudest, energy mean) against WELCOME, under the ceilings as they stand (sample peak -4.91 dBFS, the
+  track stage's depth 6 dB held / 9 dB struck). VOLUME moved where those leave room: MAROONED 102, FREE FOUR 77,
+  PIGS 108, CLUSTER 1 117, QUICKSILVR 109. Every other program is at a ceiling already or on the target; the
+  kits are unchanged. The other 53 programs sound as 0.5.4's bit for bit.
+- The browser: the bank's word shown while SELECT turns is in the title's small size; the prism stands four rows
+  higher, clear of the rule (its fan strip 132 x 45, 7.9 ms).
+- The splash: "BUILT ON OBERVAVE" in the hints' small size.
+
 ## Rick Wright 0.5.4 – 2026-12-05
 
 The two prisms (the play page's header, the browser's centre); the audio is 0.5.3's bit for bit.
