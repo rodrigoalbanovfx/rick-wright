@@ -202,6 +202,15 @@ static inline void sp_engine_start(uint8_t *sv)  /* the engine was changed: its 
     uint32_t i, e = sp_engine(sv);
     for (i = 0; i < 3u; i++) sv[SP_E1 + i] = EG_KNOB[e][i].def;
 }
+/* (0.9.2) STRINGS and DRUMS sound SP_LIFT quarter decibels louder at the same VOLUME than they did to 0.9.1 (see
+ * rw_strings.h, rw_drums.h). A sound of those engines stored by 0.8 .. 0.9.1 has it taken off its VOLUME once, so it
+ * sounds as it was saved (a VOLUME under SP_LIFT stops at 1: such a sound, 26 dB down and more, comes out louder) */
+#define SP_LIFT 24
+static void sound_unlift(sound_t *s)
+{
+    uint32_t e = sp_engine(s->v), d = s->v[SP_LEVEL];
+    if ((e == EG_STRINGS || e == EG_DRUMS) && d) s->v[SP_LEVEL] = (uint8_t)(d > SP_LIFT ? d - SP_LIFT : 1u);
+}
 static void sound_init(sound_t *s)              /* INIT: every value where the table starts it, the name blank */
 {
     uint32_t i;

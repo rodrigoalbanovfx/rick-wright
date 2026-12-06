@@ -270,7 +270,10 @@ static int str_render(uint32_t p, int32_t *out)
         dd[k] = (target - s->d[k]) / (int32_t)CTL;
     }
     ens = ((int32_t)sp_in(pv, SP_E3, 100) * 127 + 50) / 100;
-    gain = g->gain_q12;
+    /* (0.9.2) SP_LIFT (6 dB) over the other engines' level at the same VOLUME: the keys' sum with its chord
+     * compensation left a sound switched to STRINGS that much quieter than as a LEAD or POLY. A stored STRINGS sound
+     * had SP_LIFT taken off its VOLUME (rw_store.h) and sounds as it did */
+    gain = (g->gain_q12 * rw_db_q12(SP_LIFT)) >> 12;
     /* (0.3) the keys' sum is taken down by about the square root of how many sound (n^-3/8: keys that are not
      * octaves of each other add as the square root by themselves, and with the full square root a chord came out no
      * louder than one key): a chord is fuller than a note, not as many times louder. One key 0 dB, 3 keys -3.6 dB,

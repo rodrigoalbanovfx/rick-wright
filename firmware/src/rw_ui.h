@@ -376,6 +376,7 @@ static void rw_footer_small(const char *s, uint16_t c)
 #define RW_MIDDOT "\xB7"                       /* FONT_S's middle dot (gfx.c glyph) */
 #define RW_TAGLINE APP_NAME " " RW_MIDDOT " AN FM-1 TRIBUTE"   /* the splash's subtitle: the one place to reword it */
 /* ---- the splash: the name, a prism with its beam and spectrum, a ringed moon, a few stars. Our own line art */
+#define RW_BYLINE "BY ARCTECTO"
 static void rw_splash_scene(void)
 {
     static const int16_t BEAM[6] = {91, 123, 118, 132, 137, 131}, PRISM[8] = {111, 84, 76, 158, 151, 158, 111, 84};
@@ -394,6 +395,9 @@ static void rw_splash_scene(void)
     for (i = 0; i < 6; i++) cv_pset(STAR[i][0], STAR[i][1], RW_MUTED);
     rw_centre(183, &FONT_S, RW_TAGLINE, RW_CREAM);
     rw_centre(202, &FONT_S, "FIRMWARE " APP_VER " / GPL-3.0", RW_MUTED);
+    cv_line(12, 220, 227, 220, RW_RULE);
+    host_fits((240 - text_w(&FONT_S, RW_BYLINE) * 3 / 4) / 2, text_w(&FONT_S, RW_BYLINE) * 3 / 4, RW_BYLINE);
+    rw_text34((240 - text_w(&FONT_S, RW_BYLINE) * 3 / 4) / 2, 225, &FONT_S, RW_BYLINE, RW_MUTED);   /* (0.9.2) in the hints' size */
 }
 
 static void rw_splash(void)

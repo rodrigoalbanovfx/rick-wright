@@ -257,9 +257,15 @@ static int dr_quiet(void)
 static int dr_render(uint32_t p, int32_t *out)
 {
     drpart_t *s = &drp[p];
-    int32_t gain = pt[p].gain_q12;
+    /* (0.9.2) the kit sounds SP_LIFT (6 dB) louder at the same VOLUME, so that a sound switched to DRUMS on the edit
+     * pages is about as loud as it was: VOLUME is read SP_LIFT steps up. As for every engine the part to 0 dB is in
+     * the voices, before DRIVE, and the part above behind it - the first SP_LIFT steps of that here (`post`), the
+     * rest in the mixer as always. A stored kit had SP_LIFT taken off its VOLUME (rw_store.h) and sounds as it did */
+    int32_t d = (int32_t)sp_in(pt[p].p->v, SP_LEVEL, 200), post = d <= 128 - SP_LIFT ? 4096 : rw_db_q12(d >= 128 ? SP_LIFT : d - (128 - SP_LIFT));
+    int32_t gain = !d ? 0 : d >= 128 - SP_LIFT ? 2500 : (2500 * rw_db_q12(d - (128 - SP_LIFT))) >> 12;
     uint32_t i, k, busy = 0;
     if (!s->busy) return 0;
+    if (!pt[p].p->v[SP_PUSH]) gain = (gain * post) >> 12;   /* (no DRIVE: all of it in the voices) */
     for (k = 0; k < DR_VOICES; k++) {
         drvoice_t *w = &s->v[k];
         const drum_t *d = w->d;
@@ -327,7 +333,7 @@ static int dr_render(uint32_t p, int32_t *out)
     }
     if (pt[p].p->v[SP_PUSH]) {                  /* (0.7) DRIVE, the play page's fourth knob: the kit through 2 tanh(x / 2), 0 .. 24 dB in, the level kept */
         int32_t push = rw_db_q12((int32_t)sp_in(pt[p].p->v, SP_PUSH, 96)) >> 4, back = (32768 * 512) / (256 + push);
-        for (i = 0; i < 2u * CTL; i++) out[i] = (rw_loop((rw_lim(out[i], -131071, 131071) * push) >> 8) * back) >> 15;
+        for (i = 0; i < 2u * CTL; i++) out[i] = (int32_t)(((int64_t)((rw_loop((rw_lim(out[i], -131071, 131071) * push) >> 8) * back) >> 15) * post) >> 12);
     }
     s->busy = busy;
     return busy != 0;

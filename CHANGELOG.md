@@ -1,5 +1,24 @@
 # Changelog
 
+## Rick Wright 0.9.2 - 2026-12-06 (STRINGS and DRUMS as loud as the others)
+
+- **A sound switched to STRINGS or DRUMS on the edit pages is no longer much quieter.** Both engines sound 6 dB
+  louder at the same VOLUME (`SP_LIFT`, 24 quarter decibels: `rw_strings.h` at its output, `rw_drums.h` by reading
+  VOLUME 24 steps up - the part to 0 dB before DRIVE, the part above behind it, as it always was). INIT switched to
+  STRINGS, A-weighted against the mean of the same sound as POLY and as LEAD: a line -7.5 dB before, -1.6 dB now;
+  a chord -5.3 dB before, +0.5 dB now. INIT switched to DRUMS (a groove, K-weighted against the factory kits):
+  -9 dB before, -3 dB now.
+- **Nothing already made changes.** The eight STRINGS programs and the ten kits of the bank have 24 taken off their
+  LEVEL: all 58 programs render within 0.01 dB of 0.9.1. The user's programs and the session's sounds stored by
+  0.8 .. 0.9.1 have the same 24 taken off once, at the first start (the tags become RWP3 and RWW2); a sound whose
+  VOLUME was under 24 (26 dB down and more) stops at 1 and comes out up to 6 dB louder. Going back to 0.9.1 after
+  this version: it does not know the new tags and shows the user's programs as empty - save a backup first.
+- STRINGS has no filter contour: CUTOFF is where its tone filter stands. A LEAD or POLY sound with a low CUTOFF
+  opened by its contour is therefore still dull and quiet as STRINGS until CUTOFF is turned up (measured: WELCOME
+  as STRINGS -20 dB, with CUTOFF at INIT's 160 the same as INIT).
+- **The splash's last line**: BY ARCTECTO, small, where the fork's line was to 0.8. README: the same first line.
+- The update loader is 0.9.1's byte for byte. Identity `FM-1_4309`, as every 0.9.x.
+
 ## Rick Wright 0.9.1 - 2026-12-06 (the update loader's screen)
 
 - **The update loader says RICK WRIGHT** (`LDR_NAME` in `firmware/loader/ldr_screen.c`; it said OBERVAVE). Eleven
