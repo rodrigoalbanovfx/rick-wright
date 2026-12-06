@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Rodrigo Albano
  * Rick Wright - the STRINGS engine: a string ensemble in the manner of the Solina / ARP String Ensemble, written
- * from scratch (it uses obv_dsp.h's pitch table and obv_engine.h's envelope tables, Copyright (C) 2026 zvenson).
+ * from scratch. Until 0.7 it still reads obv_dsp.h's pitch table and filter (Copyright (C) 2026 zvenson); its envelope
+ * curves are rw_tables.h's since 0.6.
  *
  *   divide-down      twelve master oscillators (one per pitch class) per track, as a top-octave divider board. Every
  *                    key is one of them divided by octaves, so all the octaves of a note are phase-locked, and EVERY
@@ -157,12 +158,12 @@ static int str_render(uint32_t p, int32_t *out)
             if (!(m & 1u)) continue;
             q = &s->k[n];
             if (!on) q->fl = 0;                 /* (the track's engine changed under a held key) */
-            if (q->fl & STR_ATT) {              /* the envelope: obv_engine.h's attack and release curves */
-                q->level += (int32_t)(((int64_t)(ENV_ONE + (ENV_ONE * 3 >> 3) - q->level) * ka) >> 24);
-                if (q->level >= ENV_ONE) { q->level = ENV_ONE; q->fl &= (uint8_t)~STR_ATT; }
+            if (q->fl & STR_ATT) {              /* the envelope: the voices' attack and release curves (rw_tables.h) */
+                q->level += (int32_t)(((int64_t)(RW_ENV_ONE + (RW_ENV_ONE * 3 >> 3) - q->level) * ka) >> 24);
+                if (q->level >= RW_ENV_ONE) { q->level = RW_ENV_ONE; q->fl &= (uint8_t)~STR_ATT; }
             } else if (!(q->fl & STR_GATE)) {
                 q->level += (int32_t)(((int64_t)(0 - q->level) * kr) >> 24) - 32;
-                if (q->level < LEVEL_FLOOR) { q->level = 0; s->act[wd] &= ~(1u << (n & 31u)); }
+                if (q->level < RW_ENV_FLOOR) { q->level = 0; s->act[wd] &= ~(1u << (n & 31u)); }
             }
             a1 = ((q->level >> 9) * (32767 - ((((127 - (int32_t)q->vel) * velk) >> 7) * 258))) >> 15;
             nsum += a1;

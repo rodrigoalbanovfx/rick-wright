@@ -187,40 +187,46 @@ static void rw_beam(int32_t ox, int32_t y, int32_t end, int32_t level, uint32_t 
         for (x = head - 4; x <= head; x++)
             if (x >= 0) { cv_pset(x - ox, y - 1, rw_dim(RW_CREAM, 70)); cv_pset(x - ox, y + 1, rw_dim(RW_CREAM, 70)); }
 }
-/* text at three quarters of a font's size: every 3 x 3 pixels are the mean of the 4 x 4 they cover. Returns the end x.
+/* text at num/16 of a font's size: every pixel is the mean of the source pixels it covers, weighed by the area
+ * (an exact box filter; 12: three quarters, the header's engine name; 11 and 13: the browser's number and name, 22
+ * and 26 pixels from the 32-pixel font). Returns the end x.
  * rw_text_clear: instead of the glyphs, black over each of their pixels and the eight around it (what is behind
- * the text stops one pixel short of the letters) */
-static uint32_t rw_text_clear;
-static int32_t rw_text34(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
+ * the text stops one pixel short of the letters).
+ * rw_text_firm: the coverage is stretched (3/15 and less: nothing; 12/15 and more: full), which keeps the strokes
+ * of the sizes that are no simple fraction from going grey */
+static uint32_t rw_text_clear, rw_text_firm;
+static int32_t rw_text_n16(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c, uint32_t num)
 {
     uint16_t ramp[16];
     uint32_t r = c >> 11, g = (c >> 5) & 63u, b = c & 31u, a, adv = 0;
     for (a = 0; a < 16u; a++)
         ramp[a] = (uint16_t)(((r * a / 15u) << 11) | ((g * a / 15u) << 5) | (b * a / 15u));
     for (; *s; s++) {
-        uint32_t gi = glyph(f, (uint8_t)*s), w = f->bw[gi], bpr = (w + 1u) / 2u, dw = (w * 3u + 3u) / 4u, dh = (f->h * 3u + 3u) / 4u, dx, dy;
+        uint32_t gi = glyph(f, (uint8_t)*s), w = f->bw[gi], bpr = (w + 1u) / 2u, dw = (w * num + 15u) / 16u, dh = (f->h * num + 15u) / 16u, dx, dy;
         const uint8_t *gd = f->data + f->off[gi];
-        int32_t px = x + (int32_t)(adv * 3u / 4u) - (int32_t)(f->pad * 3u / 4u);
+        int32_t px = x + (int32_t)(adv * num / 16u) - (int32_t)(f->pad * num / 16u);
         for (dy = 0; dy < dh; dy++)
             for (dx = 0; dx < dw; dx++) {
-                uint32_t acc = 0, i, j;         /* in thirds of a source pixel: this one covers 4 dx .. 4 dx + 4 */
-                for (j = 4u * dy / 3u; j * 3u < 4u * dy + 4u && j < f->h; j++) {
-                    uint32_t y0 = j * 3u > 4u * dy ? j * 3u : 4u * dy, y1 = j * 3u + 3u < 4u * dy + 4u ? j * 3u + 3u : 4u * dy + 4u;
-                    for (i = 4u * dx / 3u; i * 3u < 4u * dx + 4u && i < w; i++) {
-                        uint32_t x0 = i * 3u > 4u * dx ? i * 3u : 4u * dx, x1 = i * 3u + 3u < 4u * dx + 4u ? i * 3u + 3u : 4u * dx + 4u;
+                uint32_t acc = 0, i, j;         /* in 1/num of a source pixel: this one covers 16 dx .. 16 dx + 16 */
+                for (j = 16u * dy / num; j * num < 16u * dy + 16u && j < f->h; j++) {
+                    uint32_t y0 = j * num > 16u * dy ? j * num : 16u * dy, y1 = j * num + num < 16u * dy + 16u ? j * num + num : 16u * dy + 16u;
+                    for (i = 16u * dx / num; i * num < 16u * dx + 16u && i < w; i++) {
+                        uint32_t x0 = i * num > 16u * dx ? i * num : 16u * dx, x1 = i * num + num < 16u * dx + 16u ? i * num + num : 16u * dx + 16u;
                         uint32_t v = gd[j * bpr + i / 2u];
                         v = (i & 1u) ? (v & 15u) : (v >> 4);
                         acc += v * (x1 - x0) * (y1 - y0);
                     }
                 }
-                acc = (acc + 8u) >> 4;
+                acc = (acc + 128u) >> 8;
+                if (rw_text_firm) acc = acc <= 3u ? 0u : acc >= 12u ? 15u : ((acc - 3u) * 15u + 4u) / 9u;
                 if (acc && rw_text_clear) cv_rect(px + (int32_t)dx - 1, y + (int32_t)dy - 1, 3, 3, C_BLACK);
                 else if (acc) cv_pset(px + (int32_t)dx, y + (int32_t)dy, ramp[acc > 15u ? 15u : acc]);
             }
         adv += f->adv[gi];
     }
-    return x + (int32_t)(adv * 3u / 4u);
+    return x + (int32_t)(adv * num / 16u);
 }
+static int32_t rw_text34(int32_t x, int32_t y, const felucca_font_t *f, const char *s, uint16_t c) { return rw_text_n16(x, y, f, s, c, 12); }
 /* a comet on row y: its head at `head`, 24 pixels of tail fading to black, nothing drawn past `end` (where it dies) */
 static void rw_comet(int32_t ox, int32_t y, int32_t head, int32_t end, int32_t level)
 {
@@ -404,44 +410,44 @@ typedef struct {
     int32_t plvl; uint32_t pph;                 /* (0.5.2) the ornament: its level 0..6 and the animation's step */
 } rw_browser_t;
 /* (0.5.2) The browser's page, as drawn on the unit's own screen by its user:
- *   52..89    the number (FONT_L) and, on one line beside it, the engine and PREVIEW / LOADED
- *   90..122   the sound's name (FONT_L)
- *   131..175  the page's ornament (0.5.7: air above and below it): a prism in the middle and, when something sounds, the spectrum fanned out to the
+ *   58..79    the number (0.6: FONT_L at 11/16, 22 pixels) and, on one line beside it, the engine and PREVIEW / LOADED
+ *   84..109   the sound's name (0.6: FONT_L at 13/16, 26 pixels, in the middle of the page)
+ *   127..171  the page's ornament (0.6: half way between the name and the rule, and in the page's middle): a prism in the middle and, when something sounds, the spectrum fanned out to the
  *             rail - filled bands that fade towards their end
  *   190..211  the rule in the engine's colour; under it one line (0.5.7): the sound before on the left, the sound
  *             after on the right, their names alone
  *   220..239  the hints on one line (FONT_S at three quarters)
  * (0.5.4) The ornament behaves as the header's: no beam line, a comet from the left edge that dies at the prism's
- * middle (112), a round of 25 steps (1.5 s); nothing leaves the prism in silence; with sound the fan comes out when
+ * middle (120), a round of 25 steps (1.5 s); nothing leaves the prism in silence; with sound the fan comes out when
  * the comet arrives, its length by the level, a wave of light running out along it; after the sound it shrinks and
  * fades. Two strips, views of one scene:
- *   the comet  113 x 3 at (0, 152): 339 pixels, 0.5 ms of SPI; every 60 ms
- *   the fan    132 x 45 at (96, 131): 5,940 pixels, 7.9 ms; at a change of what it shows or, while there is sound,
+ *   the comet  121 x 3 at (0, 148): 363 pixels, 0.5 ms of SPI; every 50 ms
+ *   the fan    124 x 45 at (104, 127): 5,580 pixels, 7.4 ms; at a change of what it shows or, while there is sound,
  *              for the wave - never more often than every 100 ms, never in a pass that sent anything else, never
  *              in silence
  * All of it from the main loop (obervave.c draw_main). */
-#define RW_BO_Y 153                             /* the comet's row */
-#define RW_BO_FX 96                             /* the fan's strip */
-#define RW_BO_FY 131
-#define RW_BO_FW 132
+#define RW_BO_Y 149                             /* the comet's row */
+#define RW_BO_FX 104                            /* the fan's strip */
+#define RW_BO_FY 127
+#define RW_BO_FW 124
 #define RW_BO_FH 45
 #define RW_BO_ROUND 150u
-#define RW_BO_MID 112u
-#define RW_BO_EX 138                            /* (0.5.7) the trace: 138 .. 227, rows 145 .. 157 */
-#define RW_BO_EW 90
+#define RW_BO_MID 120u
+#define RW_BO_EX 146                            /* (0.5.7) the trace: 146 .. 227, rows 141 .. 153 */
+#define RW_BO_EW 82
 static void rw_bo_scene(int32_t ox, int32_t level, uint32_t ph)
 {
-    int32_t i, dd, len = rw_ray_lvl ? ((22 + rw_ray_lvl * 13) * (int32_t)rw_ray_grow) >> 8 : 0;   /* 35 .. 100 pixels */
+    int32_t i, dd, len = rw_ray_lvl ? ((16 + rw_ray_lvl * 13) * (int32_t)rw_ray_grow) >> 8 : 0;   /* 29 .. 94 pixels */
     uint16_t c = level || rw_line_q ? RW_CREAM : RW_MUTED;
     rw_beam(ox, RW_BO_Y, (int32_t)RW_BO_MID, level, ph, RW_BO_ROUND);
     rw_ecg(ox, RW_BO_EX, RW_BO_Y, RW_BO_EW);
     for (i = 0; i < 6 && len; i++)              /* inside the glass the light opens already */
-        cv_line(113 - ox, RW_BO_Y, 123 - ox, RW_BO_Y - 2 + i, rw_dim(RW_SPECTRUM[i], 120u * rw_ray_dim >> 8));
-    cv_line(112 - ox, RW_BO_Y - 21, 89 - ox, RW_BO_Y + 19, c);
-    cv_line(89 - ox, RW_BO_Y + 19, 135 - ox, RW_BO_Y + 19, c);
-    cv_line(135 - ox, RW_BO_Y + 19, 112 - ox, RW_BO_Y - 21, c);
+        cv_line(121 - ox, RW_BO_Y, 131 - ox, RW_BO_Y - 2 + i, rw_dim(RW_SPECTRUM[i], 120u * rw_ray_dim >> 8));
+    cv_line(120 - ox, RW_BO_Y - 21, 97 - ox, RW_BO_Y + 19, c);   /* (0.6) in the page's middle */
+    cv_line(97 - ox, RW_BO_Y + 19, 143 - ox, RW_BO_Y + 19, c);
+    cv_line(143 - ox, RW_BO_Y + 19, 120 - ox, RW_BO_Y - 21, c);
     for (dd = 0; dd < len; dd++) {              /* the fan, column by column: six bands, wider and fainter with the way */
-        int32_t x = 125 + dd - ox, top = RW_BO_Y - 2 - dd / 10, w = 6 + (dd * 26) / 100;
+        int32_t x = 133 + dd - ox, top = RW_BO_Y - 2 - dd / 10, w = 6 + (dd * 26) / 100;
         uint32_t fade = 256u - (uint32_t)dd * 150u / (uint32_t)len;
         uint32_t wave = ((uint32_t)dd + 400u - ph * 5u % 40u) % 40u;   /* a crest every 40 pixels, moving out */
         wave = wave < 20u ? wave : 40u - wave;  /* 0 .. 20 */
@@ -484,10 +490,12 @@ static void rw_browser_scene(const rw_browser_t *b)
     l[n++] = ' '; l[n++] = (char)0xB7; l[n++] = ' ';
     for (i = 0; b->state[i] && n < sizeof l - 1u; i++) l[n++] = b->state[i];
     l[n] = 0;
-    cv_text(12, 56, &FONT_L, b->num, b->accent);
-    n = (uint32_t)cv_text(72, 66, &FONT_S, b->engine, b->accent);
-    cv_text((int32_t)n, 66, &FONT_S, l + slen(b->engine), RW_MUTED);
-    cv_text(12, 90, &FONT_L, b->name, RW_CREAM);
+    rw_text_firm = 1;                           /* (0.6) the number at 22 pixels, the name at 26 and in the middle */
+    rw_text_n16(12, 58, &FONT_L, b->num, b->accent, 11);
+    rw_text_n16(120 - (int32_t)(slen(b->name) * 13u) / 2, 84, &FONT_L, b->name, RW_CREAM, 13);
+    rw_text_firm = 0;
+    n = (uint32_t)cv_text(56, 62, &FONT_S, b->engine, b->accent);
+    cv_text((int32_t)n, 62, &FONT_S, l + slen(b->engine), RW_MUTED);
     rw_bo_scene(0, b->plvl, b->pph);
     cv_line(12, 190, 227, 190, b->accent);
     for (i = 0; i < 12u && b->prev[i]; i++) l[i] = b->prev[i];   /* a half each, twelve characters at most */

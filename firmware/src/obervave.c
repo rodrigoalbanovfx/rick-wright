@@ -4,7 +4,8 @@
  * Rick Wright changes: Copyright (C) 2026 Rodrigo Albano. 2026-12-05 (0.1): the render meter (rolling maximum,
  * deadline misses, percent of the block; GLOBAL page), one engine per track (obv_engine.h, rw_lead.h, rw_strings.h),
  * the ENGINE page, new storage tags, the name on screen. What follows is OberVave's own description, still true of
- * everything not listed here. */
+ * everything not listed here. 0.6: the voices are Rick Wright's own (rw_dsp.h, rw_poly.h); obv_dsp.h is down to what
+ * the effects, STRINGS and DRUMS still read, obv_engine.h to the note events, the arpeggiator and the mixer. */
 /* OberVave 3.3: an analog-style polysynth for the M-VAVE FM-1 (and the SMK-37) in the spirit of the classic American
  * poly synths of 1979-84. Four tracks, each with its own sound, arpeggiator and sequence, sharing the eight voices; a
  * mixer (level, pan, four effect sends, mute, solo) with a MASTER (DJ filter, drive, compressor); the tracks start and

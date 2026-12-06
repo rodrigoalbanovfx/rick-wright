@@ -4,9 +4,9 @@
  * the envelope with its real times and sustain, the filter's response at its cutoff and resonance, the LFO's wave at
  * its rate, the glide, the oscillators' sum, the strings' registers and ensemble, the drive's transfer curve, the
  * echo's repeats and the reverb's decay. Small, and drawn from the same tables and formulas the engine uses
- * (obv_engine.h, obv_fx.h, rw_strings.h, rw_lead.h: Copyright (C) 2026 zvenson / Rodrigo Albano as marked there):
+ * (rw_poly.h, rw_dsp.h, obv_fx.h, rw_strings.h, rw_lead.h: Copyright (C) 2026 zvenson / Rodrigo Albano as marked there):
  *
- *   envelope    RC segments as env_tick's (the attack aims at 1.3 and stops at 1). A segment's width is
+ *   envelope    RC segments as rw_env_run's (the attack aims at 1 3/8 and stops at 1). A segment's width is
  *               1 + k log2(1 + t / 8 ms) pixels: 1 ms and 10 s both fit, a doubling of the time is the same step
  *               everywhere. The plateau is the key held (its length is fixed), the dotted line the key let go
  *   filter      10 log |H|^2 over 20 Hz .. 20 kHz (ten octaves across the panel), +24 .. -36 dB (the dotted line is

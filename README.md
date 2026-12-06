@@ -4,7 +4,7 @@
 forked from [OberVave](https://github.com/zvenson/obervave) 3.6.1 by zvenson (whose README follows, unchanged, below
 the line: the platform, the four tracks, the mixer, the sequencer and the effects are still OberVave's).
 
-Status: **0.5.8, a build for one unit.** On OberVave 3.6.1's platform it has:
+Status: **0.6, a build for one unit.** On OberVave 3.6.1's platform it has:
 
 - **its own screen** (`firmware/src/rw_ui.h`): black, cream values in the large font, one colour per engine, a
   six-colour rule under the header that answers the knob being turned. A splash, play pages of four cards per engine
@@ -15,8 +15,8 @@ Status: **0.5.8, a build for one unit.** On OberVave 3.6.1's platform it has:
 - **one engine per track** (ALGORITHM on the play page, or EDIT's first page, ENGINE): `LEAD` (a Minimoog-style mono lead: three oscillators, the
   ladder filter, glide, feedback; `firmware/src/rw_lead.h`), `STRINGS` (a Solina-style divide-down string ensemble,
   every held key sounds, with a three-tap ensemble chorus; `firmware/src/rw_strings.h`), `DRUMS` (five kits of
-  sixteen synthesized drums, no samples, eight voices; `firmware/src/rw_drums.h`) and `CLASSIC` (OberVave's
-  poly voice, shown as POLY). Organ, Sequence, Pad and the new effects are not there yet;
+  sixteen synthesized drums, no samples, eight voices; `firmware/src/rw_drums.h`) and `POLY` (since 0.6 Rick Wright's own
+  two-oscillator polyphonic voice, `firmware/src/rw_poly.h` on `rw_dsp.h`; the engine's internal name is still CLASSIC). Organ, Sequence, Pad and the new effects are not there yet;
 - **its own bank**: 48 programs named after Pink Floyd songs and ten drum kits (`firmware/src/obv_patches.h`), none
   of OberVave's: 1-24 BANK 1 / DAWN, 25-48 BANK 2 / PRISM, 49-58 BANK 3 / BEAT, 59-99 BANK 4 / USER;
 - **a render meter** on the GLOBAL page (GLO): the largest render time of the last 2 s as a share of the 5,804 us
@@ -31,8 +31,8 @@ arpeggiator on / off (held: its page); **FX** ECHO, REVERB, CHORUS; **GLO** GLOB
 **SEQ** the sequencer (there, SAVE = MEMORY, ALGORITHM the track). A button held is a layer, as OberVave's.
 FM-1 only: the SMK-37 Pro build is switched off in this version.
 
-Build: `tools/build.py --release 0.5.8 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
-`build/rick-wright-0.5.8.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
+Build: `tools/build.py --release 0.6 --sdk <AC79 SDK>` as OberVave's (`build.sh`); the package is
+`build/rick-wright-0.6.fwsc`. Credits and licences: [LICENSING.md](LICENSING.md).
 
 ---
 

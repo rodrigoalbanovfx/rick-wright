@@ -1,5 +1,30 @@
 # Changelog
 
+## Rick Wright 0.6 - 2026-12-05 (phase 3A: its own POLY engine)
+
+- **The POLY and LEAD voices are Rick Wright's own code.** `rw_dsp.h` (new): a phase-counter oscillator read as
+  sawtooth and / or pulse with polyBLEP edges, hard sync and X-MOD; the 12 dB state-variable filter (trapezoidal
+  integrators); the 24 dB ladder (four one-poles, the loop solved without delay, a tanh in it); the tanh shapers.
+  `rw_poly.h` (new): the eight voices, their allocation (POLY in turn, DUAL, UNISON and MONO groups, legato), the RC
+  envelopes, the LFO, glide, VINTAGE, the amplifier and the pan. `rw_lead.h` rewritten on them. Tables from
+  `tools/rw_tables.py` (`firmware/gen/rw_tables.h`). OberVave's voice (its oscillators, filters, envelopes, LFO,
+  voice cards and allocation in `obv_dsp.h` / `obv_engine.h`) is deleted; `obv_engine.h` keeps the note events, the
+  held keys, the arpeggiator, the click, the mixer and the output until 0.8, `obv_dsp.h` what the effects, STRINGS
+  and DRUMS read until 0.7.
+- **The programs are the same ones and read the same way**: every parameter keeps its range and its calibration
+  (pitch, cutoff, resonance, envelope times, LFO rates, modulation depths), so the 29 POLY and 10 LEAD programs did
+  not have to be re-voiced. Measured against 0.5.7 (MEASURE notes in the report): with the old build's oscillator
+  start phases and random walk put into a measuring build, the renders agree within 0.1 dB in loudness and in every
+  third-octave band for all but the programs with a random LFO or an arpeggio (those differ as two takes of the old
+  build do). STRINGS and the kits are bit-identical.
+- What is new in the voice itself: nothing audible is meant to be. The start phases of the free-running oscillators
+  and the VINTAGE walk come from another generator, so a note is another take of the same sound.
+- The browser's page: the number at 22 pixels (was 32), the name at 26 and in the middle of the page, the prism in
+  the page's middle and half way between the name and the rule. The two sizes are the 32-pixel Terminus through an
+  exact area filter (`rw_text_n16`: 11/16 and 13/16), its coverage stretched so the strokes stay firm; the
+  repository has no Terminus source to render other sizes from.
+- With it: 0.5.8's idle pulse and the beam behind the header's text.
+
 ## Rick Wright 0.5.8 - 2026-12-05
 
 - **Silence: one travelling pulse.** The white comet comes in from the left, goes through the prism and comes out
