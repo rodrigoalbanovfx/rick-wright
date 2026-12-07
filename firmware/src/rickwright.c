@@ -42,7 +42,7 @@ static void midi_rt(uint32_t st);
  * more than 1.25 blocks after the one before). SEL on the GLOBAL page resets them. */
 #define MT_BLOCK_US (HALF_FRAMES * 1000000u / FS)
 #define MT_WINDOW (FS / HALF_FRAMES)
-static volatile uint32_t mt_last, mt_max, mt_avg, mt_peak, mt_over, mt_reset;
+static volatile uint32_t mt_last, mt_max, mt_avg, mt_peak, mt_over, mt_reset; static uint32_t t_win, h_peak, h_miss, h_late, h_isr;   /* (0.15.1) the meter's last 10 s window */
 #ifdef RW_HOST                                 /* (tests/host.c has no audio interrupt to time) */
 #define AU_XRUN 0u
 #define AU_LATE 0u
@@ -252,7 +252,7 @@ static void panel_buttons(uint32_t b)
     if (b >> BTN_SEL & 1u) {
         if (page == PG_BROWSER) browser_close(1);
         else if (page == PG_SAVE) sv_field ^= 1u;
-        else if (page == PG_GLOBAL) { mt_reset = 1; say("METER RESET"); }
+        else if (page == PG_GLOBAL) { mt_reset = 1; h_peak = h_miss = h_late = h_isr = 0; t_win = fm1_ms; say("METER RESET"); }
         else if (page == PG_ARP) { ctl_latch ^= 1u << TRK; say(ctl_latch >> TRK & 1u ? "HOLD ON" : "HOLD OFF"); }   /* (0.10: the play page's is HOME + OP1) */
     }
 }
@@ -370,8 +370,15 @@ static void app_main(void)
         if (ctl_ext_quarter && fm1_ms - clk_last_ms > 1000u) ctl_ext_quarter = 0;   /* the MIDI clock stopped coming */
         if (fm1_ms - t_meter >= 250u) {
             t_meter = fm1_ms;
-            m_last = mt_last; m_avg = mt_avg; m_max = mt_max; mtr_peak = mt_peak;
-            m_miss = mt_over + AU_XRUN; m_late = AU_LATE; m_isr = AU_ISR_MAX;
+            /* (0.15.1) the meter starts again every 10 s by itself; what it shows is the larger of the window now and
+             * the one before, so a miss stays on the page 10 to 20 s and an old one no longer reddens it for good */
+            uint32_t c_miss = mt_over + AU_XRUN, c_late = AU_LATE, c_isr = AU_ISR_MAX, c_peak = mt_peak;
+            m_last = mt_last; m_avg = mt_avg; m_max = mt_max;
+            mtr_peak = c_peak > h_peak ? c_peak : h_peak;
+            m_miss = c_miss > h_miss ? c_miss : h_miss; m_late = c_late > h_late ? c_late : h_late; m_isr = c_isr > h_isr ? c_isr : h_isr;
+            if (fm1_ms - t_win >= 10000u && !mt_reset) {
+                t_win = fm1_ms; h_peak = c_peak; h_miss = c_miss; h_late = c_late; h_isr = c_isr; mt_reset = 1;
+            }
             m_gr = (uint32_t)ui_out_gr; ui_out_gr = 65536;
         }
 
