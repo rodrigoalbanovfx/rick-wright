@@ -193,6 +193,9 @@ static void keys_in(void)
 }
 /* MIDI CH ANY: everything plays the track under the keys. A channel: it plays that track too, and the next three
  * channels play tracks B, C and D whatever the panel is on */
+static uint8_t mi_note_trk[128];                /* (0.15.3) the track a MIDI note began on, + 1: its release goes there
+                                                 * too, as a key's does, even if the panel's track changed meanwhile
+                                                 * (else the old track's notes were held for good) */
 static void midi_in(void)
 {
     uint8_t st, d1, d2;
@@ -203,8 +206,15 @@ static void midi_in(void)
             if (ch < set.midi_ch || ch >= set.midi_ch + NTRK) continue;
             if (ch != set.midi_ch) { t = ch - set.midi_ch; own = 0; }
         }
-        if (kind == 0x90u && d2) { if (own) chord_post(t, 1, d1, d2); else note_post(t, 1, d1, d2); }
-        else if (kind == 0x80u || kind == 0x90u) { if (own) chord_post(t, 0, d1, 0); else note_post(t, 0, d1, 0); }
+        if (kind == 0x90u && d2) {
+            if (own) { mi_note_trk[d1 & 127u] = (uint8_t)(t + 1u); chord_post(t, 1, d1, d2); } else note_post(t, 1, d1, d2);
+        } else if (kind == 0x80u || kind == 0x90u) {
+            if (own) {
+                uint32_t w = mi_note_trk[d1 & 127u];
+                mi_note_trk[d1 & 127u] = 0;
+                chord_post(w ? w - 1u : t, 0, d1, 0);
+            } else note_post(t, 0, d1, 0);
+        }
         else if (kind == 0xE0u) ctl_bend = (int32_t)(d1 | d2 << 7) - 8192;
         else if (kind == 0xC0u && d1 < NPROG) trk_load(t, d1);
         else if (kind == 0xB0u) {
