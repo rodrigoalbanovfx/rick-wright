@@ -448,12 +448,23 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             o[i] = 0;
         UAC_ONLY(uac_render_start());
         app_audio(o, HALF_FRAMES);
+#if FELUCCA_UAC
+        /* (Rick Wright 0.14) the computer gets a fixed line level, as from an interface: the volume knob is the
+         * speaker's and the headphones' only, so the speaker can be silenced while the computer still records */
+        for (b = 0; b < HALF_FRAMES; b += 32u) {
+            int32_t t[64];
+            uint32_t j;
+            for (j = 0; j < 64u; j++) {
+                int32_t v = o[2u * b + j];
+                t[j] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+            }
+            uac_tap(t, 32u);
+        }
+#endif
         for (i = 0; i < HALF_WORDS; i++) {
             int32_t v = (o[i] * master_q12) >> 12;
             o[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
         }
-        for (b = 0; b < HALF_FRAMES; b += 32u)
-            UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
         au_d = fm1_ticks() - au_t0;
