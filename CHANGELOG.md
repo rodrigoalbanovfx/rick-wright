@@ -1,5 +1,20 @@
 # Changelog
 
+## Rick Wright 0.15 - 2026-12-06 (no hiss on held notes; the play page rearranged; USB audio at line level)
+
+- **No more hiss on the tails of held notes.** The volume knob now scales the sound at the output's full
+  resolution, where before it scaled a 16-bit signal and a quiet tail through a turned-down knob lost its low bits
+  (a grainy hiss as STRINGS, LEAD and the other long sounds faded). The gain also glides across each audio block,
+  and the knob's reading has to move two steps before the gain follows, so its jitter no longer steps the level
+  while a note is held.
+- **USB audio leaves at a fixed line level**, as from an audio interface: the volume knob sets the speaker and the
+  headphones only, so the speaker can be turned down while a computer still records the FM-1 at full level.
+- **The play page rearranged**: the picture band sits right under the header's spectrum, and the four value cards
+  stand on the footer's rule.
+- README: the TRS jack is MIDI in only.
+- Nothing stored changes; the 58 programs render sample for sample as in 0.13. Package identity FM-1_4315
+  (0.14, FM-1_4314, was a test build and was not published).
+
 ## Rick Wright 0.13 - 2026-12-06 (loops in layers, held gestures, one big picture on the play page)
 
 - **LAYERS.** Every pass that adds notes to a loop is a layer of it, 16 at most (past 16 a pass joins the 16th).
