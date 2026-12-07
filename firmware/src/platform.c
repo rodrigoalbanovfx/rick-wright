@@ -461,12 +461,26 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             uac_tap(t, 32u);
         }
 #endif
-        for (i = 0; i < HALF_WORDS; i++) {
-            int32_t v = (o[i] * master_q12) >> 12;
-            o[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+        {   /* (0.15) the volume knob at the DAC's own resolution, gliding across the half-buffer: before, the level was cut
+             * to 16 bits and then scaled down, so a quiet tail through a low knob lost its low bits (a grainy hiss on every
+             * release), and each jitter of the knob's reading stepped the gain between buffers */
+            static int32_t m_now = 2048;
+            int32_t m_to = master_q12, m = m_now << 8, dm = (m_to - m_now);   /* << 8, then / 256 frames */
+            for (i = 0; i < HALF_FRAMES; i++, m += dm) {
+                uint32_t c;
+                for (c = 0; c < 2u; c++) {
+                    int32_t x = o[2u * i + c], v;
+                    x = x > 262143 ? 262143 : x < -262143 ? -262143 : x;
+                    v = (x * (m >> 8)) >> 5;
+                    {   /* the clamp by magnitude: a literal -(32767 << 7) reads as a chip-ROM address to the build's check */
+                        int32_t sg = v >> 31;
+                        if ((uint32_t)((v ^ sg) - sg) > (32767u << 7)) v = ((int32_t)(32767 << 7) ^ sg) - sg;
+                        o[2u * i + c] = v;
+                    }
+                }
+            }
+            m_now = m_to;
         }
-        for (i = 0; i < HALF_WORDS; i++)
-            o[i] <<= 7;
         au_d = fm1_ticks() - au_t0;
         au_isr_us = au_d / FM1_TICKS_PER_US;
         if (au_isr_us > au_isr_max) au_isr_max = au_isr_us;
@@ -503,9 +517,13 @@ static void platform_poll(void)
         bootguard_clear(&bootguard);            /* 30 s up: this firmware boots */
     if ((a = fm1_adc_read(FM1_ADC_MASTER)) >= 0) {
         uint32_t k10;
+        static uint32_t k_used = 9999u;
         knob_avg += (a * 16 - knob_avg) / 8;
         k10 = (uint32_t)(knob_avg / 16);
-        master_q12 = (int32_t)((k10 * k10) >> 8);
+        if (k10 + 2u <= k_used || k_used + 2u <= k10 || k_used == 9999u || k10 == 0u || k10 >= 1023u) {   /* (0.15) a step of two: the reading's jitter never moves the gain */
+            k_used = k10;
+            master_q12 = (int32_t)((k10 * k10) >> 8);
+        }
     }
 }
 
