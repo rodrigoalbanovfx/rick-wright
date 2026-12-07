@@ -475,7 +475,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                     {   /* the clamp by magnitude: a literal -(32767 << 7) reads as a chip-ROM address to the build's check */
                         int32_t sg = v >> 31;
                         if ((uint32_t)((v ^ sg) - sg) > (32767u << 7)) v = ((int32_t)(32767 << 7) ^ sg) - sg;
-                        o[2u * i + c] = v;
+                        o[2u * i + c] = v + 16;   /* (0.15.1) never a digital zero: ~6 s after the last note the engine is
+                                                   * exactly silent, the codec then mutes itself, and its waking on the
+                                                   * next notes was heard as a hiss. 16 of 2^23: -114 dBFS of DC */
                     }
                 }
             }
