@@ -75,18 +75,21 @@ static struct {
 /* (Rick Wright 0.15.1) the band above was measured with 128-frame halves; Rick Wright renders 256 (5.8 ms) and a
  * render takes up to ~3 ms, longer at once when notes start after a silence: with the band's floor at 80 frames
  * the ring ran dry inside that render, and the computer got a frame repeated, a jump each ring lap, for the first
- * half second of every phrase. The band now keeps a whole render's time and a packet in hand (~4.3 ms more
- * latency), and the ring is twice as long to hold it */
+ * half second of every phrase. The band now keeps a whole render's time and a packet in hand, and the ring is
+ * twice as long to hold it. (0.15.5) Measured on the FM-1 (a diagnostic build's counters): the fill at a render's
+ * start ranged 180..457, a whole render (278 frames at 48 kHz) apart - a render now and then starts a half late
+ * and the next follows at once - and the 200-frame floor still ran dry 1092 times in half a minute. The floor is
+ * now a whole half (5.8 ms) and a packet above empty: ~7 ms in the ring */
 #define UA_N 1024u               /* ring, frames (16-bit L | R << 16); a power of two */
-#define UA_PRIME 208u            /* silence ahead of the first rendered frame */
-#define UA_LO 184u                /* a render may start late: keep a packet and more in hand */
-#define UA_HI 232u
+#define UA_PRIME 328u            /* silence ahead of the first rendered frame */
+#define UA_LO 300u                /* a render may start late: keep a packet and more in hand */
+#define UA_HI 356u
 #define UAC_RATE 44100u
 #if FELUCCA_UAC_48K
 /* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 139..140 frames */
-#define UA_PRIME48 226u
-#define UA_LO48 200u
-#define UA_HI48 252u
+#define UA_PRIME48 357u
+#define UA_LO48 326u
+#define UA_HI48 388u
 #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
 #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
 _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");

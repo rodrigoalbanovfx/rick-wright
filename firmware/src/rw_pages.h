@@ -615,7 +615,16 @@ static void scene_edit(void)
         scat(l2, "MISS "); fmt_u(l2 + slen(l2), m_miss > 9999u ? 9999u : m_miss);
         scat(l2, "  LATE "); fmt_u(l2 + slen(l2), m_late > 9999u ? 9999u : m_late);
         scat(l2, "  ISR "); fmt_u(l2 + slen(l2), m_isr > 99999u ? 99999u : m_isr); scat(l2, "US");
+#if defined(RW_USB_DIAG) && FELUCCA_UAC && !defined(RW_HOST)
+        l1[0] = l2[0] = 0;                      /* (diagnostic build) the USB audio stream's counters */
+        scat(l1, "F "); fmt_u(l1 + slen(l1), uac.fill_lo > 9999u ? 9999u : uac.fill_lo); scat(l1, "-"); fmt_u(l1 + slen(l1), uac.fill_hi);
+        scat(l1, uac.r48 ? " 48K S" : " 44K S"); fmt_u(l1 + slen(l1), uac.starts % 1000u);
+        scat(l2, "U "); fmt_u(l2 + slen(l2), uac.underruns % 100000u); scat(l2, " O "); fmt_u(l2 + slen(l2), uac.overruns % 100000u);
+        scat(l2, " M "); fmt_u(l2 + slen(l2), uac.missed % 10000u); scat(l2, " ST "); fmt_u(l2 + slen(l2), uac.stalls % 1000u);
+        hero_text(l1, RW_CREAM, l2, RW_CREAM);
+#else
         hero_text(l1, RW_CREAM, l2, m_miss ? RW_RED : RW_MUTED);
+#endif
     } else if (pg == PG_CLOCK) {
         hero_text(set.ext_off ? "OWN TEMPO" : ctl_ext_quarter ? "FOLLOWING THE MIDI CLOCK" : "NO MIDI CLOCK: OWN TEMPO", RW_CREAM,
                   set.ext_off ? "A MIDI CLOCK IS IGNORED" : "CLICK REC: WHILE RECORDING", RW_MUTED);
