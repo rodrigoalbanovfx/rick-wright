@@ -1,5 +1,21 @@
 # Changelog
 
+## Rick Wright 0.16 - 2026-12-08 (loops as irises; clean USB audio under heavy sounds)
+
+- **PULSE: the PHRASE loop as irises.** Each pass of a loop is an iris: the selected layer is the big one in the
+  middle, up to six more sit as small moons at the sides. Its fibres light with the layer's notes, the part already
+  played brighter, a dot follows the playhead, and a red ring shows while recording.
+- **USB audio stays clean with heavy sounds held** (SHINE ON, LEAD over STRINGS, long sustain). The USB stream
+  keeps a deeper reserve (about 7 ms more latency to the computer, nothing on the speaker or headphones), and when
+  the sound engine nears its time budget it lets one held POLY/LEAD voice go instead of losing a whole block of
+  audio.
+- **Saving waits for silence.** Writing to flash pauses the USB stream for a moment, so a save now waits for about
+  half a second of silence at the output (echo and room tails included), eight seconds at most after the last note.
+- **No hiss on the first notes after a silence**: the codec never gets a digital zero.
+- **A held MIDI note is released on the track it began on**: changing track under a held chord used to leave it
+  hanging.
+- Nothing stored changes. Package identity FM-1_4316 (0.15.x test builds were not published).
+
 ## Rick Wright 0.15 - 2026-12-06 (no hiss on held notes; the play page rearranged; USB audio at line level)
 
 - **No more hiss on the tails of held notes.** The volume knob now scales the sound at the output's full
