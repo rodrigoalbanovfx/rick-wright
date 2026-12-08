@@ -622,7 +622,7 @@ static void scene_edit(void)
         scat(l1, "% MS "); fmt_u(l1 + slen(l1), m_miss > 999u ? 999u : m_miss);   /* missed deadlines, beside the ring */
         scat(l2, "U "); fmt_u(l2 + slen(l2), uac.underruns % 100000u); scat(l2, " O "); fmt_u(l2 + slen(l2), uac.overruns % 100000u);
         scat(l2, " M "); fmt_u(l2 + slen(l2), uac.missed % 10000u); scat(l2, " T "); fmt_u(l2 + slen(l2), sie_to_total % 10000u);
-        scat(l2, " A "); fmt_u(l2 + slen(l2), uac.ahead % 10000u); scat(l2, " C "); fmt_u(l2 + slen(l2), uac.csr_lost % 1000u);
+        scat(l2, " G "); fmt_u(l2 + slen(l2), gov_cuts % 10000u);   /* (0.15.9) voices the governor let go */
         hero_text(l1, RW_CREAM, l2, RW_CREAM);
 #else
         hero_text(l1, RW_CREAM, l2, m_miss ? RW_RED : RW_MUTED);

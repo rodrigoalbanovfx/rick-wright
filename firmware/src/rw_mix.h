@@ -46,6 +46,7 @@ static void engine_audio(int32_t *out, uint32_t n)
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (t = 0; t < NTRK; t++) for (i = 0; i < 2u * n; i++) bus[t][i] = 0;
     for (k = 0; k < NSEND; k++) for (i = 0; i < n; i++) snd[k][i] = 0;
+    pv_govern();                                /* (0.15.9) over budget: let a voice go */
     for (at = 0; at < n; at += CTL) {
         engine_notes();
         engine_clock();

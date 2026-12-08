@@ -70,6 +70,7 @@ static void app_audio(int32_t *out, uint32_t n)
     us = MT_US(t0);
     if (mt_reset) { mt_reset = 0; mt_peak = mt_over = 0; w_max = w_prev = w_sum = w_n = 0; au_meter_reset(); }
     mt_last = us;
+    gov_us = us;                                /* (0.15.9) the governor reads it (rw_poly.h) */
     if (us > w_max) w_max = us;
     if (us > mt_peak) mt_peak = us;
     if (us > MT_BLOCK_US) mt_over++;

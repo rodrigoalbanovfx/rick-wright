@@ -223,6 +223,39 @@ static const int8_t PV_PLACE[NV] = {-28, 28, -48, 48, -14, 14, -60, 60};
 
 #define PV_SILENT(v) ((v)->env_a.seg == RW_REST && !(v)->down)
 
+/* ---- (0.15.9) the governor: the render must end inside its half-buffer, or the next half is skipped (the USB
+ * stream then repeats a whole render, ~260 frames, and the headphones replay one). Measured on the FM-1 with HOLD and
+ * the pedal: 117 % of the block, with half the renders lost for ten seconds. app_audio leaves the last render's time
+ * in gov_us; over GOV_HI a voice is let go quickly (~20 ms, no click): first a released one, the quietest; then the
+ * oldest one a key, the pedal or HOLD keeps. Never a MONO / UNISON voice, never the last one sounding. */
+#define GOV_BLOCK_US (HALF_FRAMES * 1000000u / FS)
+#define GOV_HI (GOV_BLOCK_US * 78u / 100u)
+#define GOV_PANIC (GOV_BLOCK_US * 92u / 100u)
+static volatile uint32_t gov_us, gov_cuts;
+static uint32_t pv_shed;                        /* bit i: voice i is being let go by the governor */
+static void pv_govern(void)
+{
+    static uint32_t rest;
+    uint32_t i, pick = NV, n = 0, cls = 9, rank = 0, us = gov_us;
+    if (rest) { rest--; if (us < GOV_PANIC) return; }
+    if (us <= GOV_HI) return;
+    for (i = 0; i < NV; i++) {
+        const pvoice_t *v = &pvc[i];
+        uint32_t c, r;
+        if (PV_SILENT(v)) continue;
+        n++;
+        if (v->tied || (pv_shed >> i & 1u)) continue;
+        if (!v->down) { c = 0; r = (uint32_t)v->env_a.lvl; }   /* released: the quietest first */
+        else { c = 1; r = v->born; }                            /* kept: the oldest first */
+        if (c < cls || (c == cls && r < rank)) { pick = i; cls = c; rank = r; }
+    }
+    if (pick == NV || n < 2u) return;
+    pv_shed |= 1u << pick;
+    pvc[pick].down = 0;
+    gov_cuts++;
+    rest = 2u;                                  /* its fade still costs: wait two halves before the next, unless past GOV_PANIC */
+}
+
 static void pv_place(pvoice_t *v, int32_t pan)  /* -64 .. 64 */
 {
     uint32_t at = (uint32_t)(rw_lim(pan, -64, 64) + 64);
@@ -238,6 +271,7 @@ static void pv_strike(pvoice_t *v, uint32_t track, uint32_t key, uint32_t vel, i
     v->vel = (uint8_t)vel;
     v->down = 1;
     v->born = ++pv_clock;
+    pv_shed &= ~(1u << (uint32_t)(v - pvc));
     v->off8 = off8;
     v->goal16 = NOTE16(key);
     v->pitch16 = pv[SP_GLIDE] ? pt[track].last_pitch16 : v->goal16;
@@ -417,6 +451,10 @@ static void pv_control(pvoice_t *v, uint32_t n)
     }
     rw_env_run(&v->env_f, pv[SP_C_RISE], pv[SP_C_FALL], g->hold_f, pv[SP_C_FADE], v->down, stretch);
     rw_env_run(&v->env_a, pv[SP_L_RISE], pv[SP_L_FALL], g->hold_a, pv[SP_L_FADE], v->down, stretch);
+    if (pv_shed >> n & 1u) {                    /* (the governor) down ~1.2 dB a control block: -78 dB in ~20 ms */
+        v->env_a.lvl -= (v->env_a.lvl >> 3) + 64;
+        if (v->env_a.lvl < RW_ENV_FLOOR) { v->env_a.lvl = 0; v->env_a.seg = RW_REST; v->env_f.seg = RW_REST; pv_shed &= ~(1u << n); }
+    }
     env = v->env_f.lvl >> 9;                    /* Q15 */
     /* the LFO as this voice has it: its own phase in SPREAD (an eighth of a cycle apart), fading in after DELAY */
     lfo = pv[SP_LFO_START] == LB_FAN ? rw_lfo_wave(g, g->lfo_ph + (n << 29), pv[SP_LFO_SHAPE]) : g->lfo_val;
