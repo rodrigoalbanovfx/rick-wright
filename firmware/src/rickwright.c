@@ -84,6 +84,7 @@ static uint32_t slen(const char *s);
 #include "rw_ui.h"
 #include "rw_scene.h"
 #include "rw_pages.h"
+#include "rw_iris.h"
 #include "rw_loops.h"
 
 /* the backup over USB (rw_backup.h) and what it asks of the shell */

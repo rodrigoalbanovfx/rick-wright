@@ -349,7 +349,7 @@ static void loops_knobs(void)
 }
 
 /* ================= the screens ================= */
-static const strip_t ORBIT_STRIPS[] = {{0, 32, 0}, {32, 24, 0}, {56, 120, 1}, {176, 44, 0}, {220, 20, 0}};
+static const strip_t ORBIT_STRIPS[] = {{0, 32, 0}, {32, 20, 0}, {52, 134, 1}, {186, 34, 0}, {220, 20, 0}};
 static const strip_t BAND_STRIPS[] = {{0, 32, 0}, {32, 32, 0}, {64, 34, 0}, {98, 34, 0}, {132, 34, 0}, {166, 34, 0}, {200, 20, 0}, {220, 20, 0}};
 static const strip_t SUB_STRIPS[] = {{0, 32, 0}, {32, 94, 0}, {126, 94, 0}, {220, 20, 0}};
 
@@ -383,32 +383,33 @@ static void queue_text(char *s, uint32_t t)     /* 01 > 02 */
 }
 static void scene_orbit(void)
 {
-    uint32_t t = TRK, len, at = loop_place(t, &len), seg = 0, k, writing = sq_rec == RS_WRITING && sq_rec_trk == t;
+    uint32_t t = TRK, len, at = loop_place(t, &len), writing = sq_rec == RS_WRITING && sq_rec_trk == t;
+    int32_t prog = -1;                          /* (0.16) how far round, 0 .. 1023, for the irises; -1: stopped */
     uint16_t sc, tc = TRK_C[t], rc;
     const char *w = state_word(&sc), *lab = "LENGTH";
-    char r[28], v[12], h[40];
+    char r[28], v[12], h[40], top[24];
     r[0] = TRK_L[t]; r[1] = '/'; r[2] = 0; scat(r, ENGINE_NAME[sp_engine(cur()->v)]);
     scat(r, "  LOOP "); fmt_nn(r + slen(r), set.loop_no[t] % NLIB + 1u, 2);
     if (loop_edited[t]) scat(r, "*");
     frame_head("PHRASE", tc, r);
-    g_centre(38, &FONT_S, w, sc);
+    g_text(10, 38, &FONT_S, w, sc);             /* (0.16) the state on the left, where it is on the right */
     v[0] = h[0] = 0;
     rc = writing ? RW_RED : tc;
     if (sq_free == FR_TAKE) {                   /* (0.11) a first FREE loop: no bars yet, the time it has run */
         uint32_t f = fr_frames, s10 = f * 10u / FS;
         lab = "SECONDS"; fmt_u(v, s10 / 10u); scat(v, "."); fmt_u(v + slen(v), s10 % 10u);
-        seg = f / (FREE_MAX_FRAMES / 72u) + 1u; rc = RW_RED;
+        prog = (int32_t)(f / (FREE_MAX_FRAMES / 1024u)); rc = RW_RED;
         scat(h, "REC: CLOSE THE LOOP");
     } else if (sq_run && sq_pos < 0) {
         uint32_t total = (uint32_t)set.count_in * BAR_TICKS, left = (uint32_t)-sq_pos;
         lab = "BEATS"; fmt_u(v, (left + TPQ - 1u) / TPQ);
-        seg = total ? (total - left) * 72u / total : 0u; rc = RW_ORANGE;
+        prog = total ? (int32_t)((total - left) * 1024u / total) : 0; rc = RW_ORANGE;
         scat(h, "KEYS LIVE / WAIT");
     } else if (sq_run) {
         lab = "BAR"; fmt_u(v, at / BAR_TICKS + 1u);
         if (sq_rec_fit && sq_rec != RS_OFF && sq_rec_trk == t) { len = BAR_TICKS; at %= BAR_TICKS; }   /* (0.11) FREE: no last bar yet, the ring is the bar */
         else { scat(v, "/"); fmt_u(v + slen(v), len / BAR_TICKS); }
-        seg = at * 72u / len + 1u;
+        prog = (int32_t)(at * 1024u / len);
         if (writing && sq_rec_fit) scat(h, "FREE / REC: END ON THE BAR");
         else if (writing) scat(h, lp_now[t]->n ? "ADDING / REC: END PASS" : "FIRST PASS / KEYS WRITE");
         else if (sq_rec == RS_ARMED) scat(h, "STARTS ON THE NEXT BAR");
@@ -422,17 +423,15 @@ static void scene_orbit(void)
         else { scat(h, "REC: ARM / "); bars_text(h + slen(h), loop_bars(t)); }
     }
     if (sv_full_t) { h[0] = 0; scat(h, "FULL / PASS KEPT"); }
-    if (g_own(72, 108, seg * 131u + rc))
-        for (k = 0; k < 72u; k++) {             /* the ring from its top, clockwise; a gap at every quarter */
-            uint32_t a0 = (k + 54u) % 72u, a1 = (k + 55u) % 72u;
-            int32_t rr;
-            if (k % 18u == 0u) continue;
-            for (rr = 52; rr >= (k < seg ? 51 : 52); rr--)
-                cv_line(120 + ((rr * RW_COS[a0] + 128) >> 8), 127 + ((rr * RW_COS[(a0 + 54u) % 72u] + 128) >> 8),
-                        120 + ((rr * RW_COS[a1] + 128) >> 8), 127 + ((rr * RW_COS[(a1 + 54u) % 72u] + 128) >> 8), k < seg ? rc : RW_RULE);
-        }
-    g_centre(98, &FONT_S, lab, RW_MUTED);
-    g_centre(114, &FONT_L, v, RW_CREAM);
+    {                                           /* (0.16) the loop as irises, one a pass (rw_iris.h) */
+        const loop_t *lp = lp_now[t];
+        uint16_t edge = rc == tc ? 0 : rc;
+        if (prog > 1023) prog = 1023;
+        if (g_own(52, 134, ir_key(lp, t, prog, edge)))
+            ir_draw(lp, t, loop_ticks(lp), prog, edge);
+    }
+    top[0] = 0; scat(top, lab); scat(top, " "); scat(top, v);
+    g_right(230, 38, &FONT_S, top, RW_CREAM);
     pips(188, writing ? RW_RED : sq_run && sq_pos < 0 ? RW_ORANGE : tc);
     g_centre(198, &FONT_S, h, writing || sv_full_t ? RW_RED : RW_MUTED);
     frame_foot(sq_free == FR_TAKE ? "THE LOOP SETS THE TEMPO" : sq_run ? "PLAY: STOP  EDIT: MORE" : "PLAY: GO  EDIT: MORE");
