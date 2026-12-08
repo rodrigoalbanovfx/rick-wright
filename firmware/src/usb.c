@@ -79,17 +79,20 @@ static struct {
  * twice as long to hold it. (0.15.5) Measured on the FM-1 (a diagnostic build's counters): the fill at a render's
  * start ranged 180..457, a whole render (278 frames at 48 kHz) apart - a render now and then starts a half late
  * and the next follows at once - and the 200-frame floor still ran dry 1092 times in half a minute. The floor is
- * now a whole half (5.8 ms) and a packet above empty: ~7 ms in the ring */
-#define UA_N 1024u               /* ring, frames (16-bit L | R << 16); a power of two */
-#define UA_PRIME 328u            /* silence ahead of the first rendered frame */
-#define UA_LO 300u                /* a render may start late: keep a packet and more in hand */
-#define UA_HI 356u
+ * now a whole half (5.8 ms) and a packet above empty: ~7 ms in the ring. (0.15.9) Still dry under a heavy preset
+ * (Shine On, Lead over Strings): U 5692 while the headphones stayed clean. The ring is filled only when a render
+ * ends, so it falls by a whole render's length while one runs (~5.8 ms at full load), and a render that starts a
+ * half late takes another. The floor is now two halves and a packet above empty (~14 ms), the ring twice as long */
+#define UA_N 2048u               /* ring, frames (16-bit L | R << 16); a power of two */
+#define UA_PRIME 628u            /* silence ahead of the first rendered frame */
+#define UA_LO 600u                /* a render may start late: keep a packet and more in hand */
+#define UA_HI 656u
 #define UAC_RATE 44100u
 #if FELUCCA_UAC_48K
 /* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 139..140 frames */
-#define UA_PRIME48 357u
-#define UA_LO48 326u
-#define UA_HI48 388u
+#define UA_PRIME48 684u
+#define UA_LO48 653u
+#define UA_HI48 714u
 #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
 #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
 _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");
