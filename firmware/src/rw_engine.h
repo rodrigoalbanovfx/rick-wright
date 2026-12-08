@@ -293,7 +293,10 @@ static void engine_clock(void)
 
 static int engine_quiet(void)                   /* nothing sounds and nothing waits: the flash may be written */
 {
-    return pv_quiet() && str_quiet() && dr_quiet() && note_r == note_w;
+    static uint32_t since;                      /* (0.15.9) when the voices fell quiet: the tails get 8 s at most (an echo */
+    if (!(pv_quiet() && str_quiet() && dr_quiet() && note_r == note_w)) { since = 0; return 0; }   /* that never ends) */
+    if (!since) since = fm1_ms | 1u;
+    return eng_still > 86u || fm1_ms - since > 8000u;   /* and ~0.5 s of silence out (the echo's and the room's tails) */
 }
 static void engine_init(void)
 {

@@ -29,6 +29,7 @@ static uint16_t prog_share[NTRK][3];            /* a program's own MIX against t
 static volatile int32_t ui_out_gr = 65536;      /* the smallest gain the output's limiter used, Q16 (the screen takes it) */
 static volatile uint32_t ui_trk_peak[NTRK];     /* each track's peak after its fader (the mixer's meters take it) */
 static uint32_t eng_sounding;
+static volatile uint32_t eng_still;             /* (0.15.9) halves in a row the output stayed under -62 dBFS */
 static int32_t vol_q12;
 static inline int32_t mix_fit(int64_t v) { return v > 1000000 ? 1000000 : v < -1000000 ? -1000000 : (int32_t)v; }
 
@@ -111,6 +112,12 @@ static void engine_audio(int32_t *out, uint32_t n)
 #endif
     } else rw_lim_rest(&rw_out_lim);
     rw_master(out, n);
+    {   /* (0.15.9) how long the output itself has been silent: a flash write stops the interrupts (the USB stream too, and
+         * the computer then plays what it had a quarter second before), so it waits for the echo's and the room's tails */
+        int32_t pk = 0;
+        for (i = 0; i < 2u * n; i++) { int32_t a = out[i] < 0 ? -out[i] : out[i]; if (a > pk) pk = a; }
+        if (pk > 24) eng_still = 0; else if (eng_still < 0xFFFFu) eng_still++;
+    }
     for (i = 0; i < n && click_level; i++) {    /* the click: after everything, never in a send */
         int32_t c;
         click_phase += click_step;
