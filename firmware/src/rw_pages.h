@@ -623,10 +623,13 @@ static void scene_edit(void)
             scat(l1, "T "); fmt_u(l1 + slen(l1), fm1_ms / 1000u);
             scat(l1, " M "); fmt_u(l1 + slen(l1), uac.missed % 1000u); scat(l1, "@"); fmt_u(l1 + slen(l1), uac.m_at / 1000u);
             scat(l1, " W "); fmt_u(l1 + slen(l1), st_wr % 100u); scat(l1, "/"); fmt_u(l1 + slen(l1), st_loud % 100u);
+            /* (q4) Q gaps split: H = the packet sat queued (the host did not take it), C = the service did not run;
+             * S = service-entry gaps > 1.5 ms / the longest in ms; and the last gap as s@ms */
+            (void)k;
             scat(l2, "Q"); fmt_u(l2 + slen(l2), uac.gaps % 1000u);
-            for (k = 0; k < 3u && k < uac.gaps; k++) {
-                scat(l2, " "); fmt_u(l2 + slen(l2), uac.q_at[k] / 1000u); scat(l2, "@"); fmt_u(l2 + slen(l2), (uac.q_us[k] + 500u) / 1000u);
-            }
+            scat(l2, " H"); fmt_u(l2 + slen(l2), uac.q_host % 1000u); scat(l2, " C"); fmt_u(l2 + slen(l2), uac.q_cpu % 1000u);
+            scat(l2, " S"); fmt_u(l2 + slen(l2), uac.s_gaps % 1000u); scat(l2, "/"); fmt_u(l2 + slen(l2), (uac.s_max + 500u) / 1000u);
+            if (uac.gaps) { scat(l2, " "); fmt_u(l2 + slen(l2), uac.q_at[0] / 1000u); scat(l2, "@"); fmt_u(l2 + slen(l2), (uac.q_us[0] + 500u) / 1000u); }
         }
         hero_text(l1, RW_CREAM, l2, RW_CREAM);
 #else

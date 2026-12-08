@@ -126,7 +126,8 @@ static struct {
     uint32_t ahead;                              /* (0.15.7) the reader found itself past the writer */
     uint32_t csr_lost;                           /* (0.15.7) TXCSR1 read timed out: the endpoint left alone */
     uint32_t gaps, gap_max, q_last;
-    uint32_t q_at[3], q_us[3], m_at;             /* (q3, diagnostic) the last three long gaps: when (ms since power-on), how long; the last miss */              /* (0.15.9) packets queued more than 1.5 ms after the one before; the largest gap, us */
+    uint32_t q_at[3], q_us[3], m_at;
+    uint32_t q_host, q_cpu, s_last, s_gaps, s_max;   /* (q4) long gaps: packet left waiting by the host / the service not run; service-entry gaps */             /* (q3, diagnostic) the last three long gaps: when (ms since power-on), how long; the last miss */              /* (0.15.9) packets queued more than 1.5 ms after the one before; the largest gap, us */
 } uac;
 #if FELUCCA_UAC_48K
 #include "uac_fir.h"
@@ -1187,6 +1188,15 @@ static void uac_service(void)
     uint32_t csr, n;
     if (!usb.up || !usb.config || !uac.alt)
         return;
+    {   /* (q4, diagnostic) how long since this service last ran */
+        uint32_t t = fm1_ticks();
+        if (uac.s_last && uac.flowing) {
+            uint32_t g = (t - uac.s_last) / FM1_TICKS_PER_US;
+            if (g > uac.s_max) uac.s_max = g;
+            if (g > 1500u) uac.s_gaps++;
+        }
+        uac.s_last = t;
+    }
     sie_wr(S_INDEX, 4);
     csr = sie_rd(S_TXCSR1);
     if (sie_rd_failed) {                                /* (0.15.7) 0 here is not "sent": leave ep4tx alone */
@@ -1212,7 +1222,7 @@ static void uac_service(void)
         if (uac.queued && uac.flowing && uac.q_last) {
             uint32_t g = (now - uac.q_last) / FM1_TICKS_PER_US;
             if (g > uac.gap_max) uac.gap_max = g;
-            if (g > 1500u) { uac.gaps++; uac.q_at[2] = uac.q_at[1]; uac.q_us[2] = uac.q_us[1]; uac.q_at[1] = uac.q_at[0]; uac.q_us[1] = uac.q_us[0]; uac.q_at[0] = fm1_ms; uac.q_us[0] = g; }
+            if (g > 1500u) { uac.gaps++; if (uac.wait >= 2u) uac.q_host++; else uac.q_cpu++; uac.q_at[2] = uac.q_at[1]; uac.q_us[2] = uac.q_us[1]; uac.q_at[1] = uac.q_at[0]; uac.q_us[1] = uac.q_us[0]; uac.q_at[0] = fm1_ms; uac.q_us[0] = g; }
         }
         uac.q_last = now;
     }
