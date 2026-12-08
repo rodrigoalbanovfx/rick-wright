@@ -617,13 +617,17 @@ static void scene_edit(void)
         scat(l2, "  ISR "); fmt_u(l2 + slen(l2), m_isr > 99999u ? 99999u : m_isr); scat(l2, "US");
 #if defined(RW_USB_DIAG) && FELUCCA_UAC && !defined(RW_HOST)
         l1[0] = l2[0] = 0;                      /* (diagnostic build) the USB audio stream's counters */
-        scat(l1, "F "); fmt_u(l1 + slen(l1), uac.fill_lo > 9999u ? 9999u : uac.fill_lo); scat(l1, "-"); fmt_u(l1 + slen(l1), uac.fill_hi);
-        scat(l1, " CPU "); fmt_u(l1 + slen(l1), mtr_peak * 100u / MT_BLOCK_US);   /* (0.15.10) the render's peak and */
-        scat(l1, "% MS "); fmt_u(l1 + slen(l1), m_miss > 999u ? 999u : m_miss);   /* missed deadlines, beside the ring */
-        scat(l1, " W "); fmt_u(l1 + slen(l1), st_wr % 1000u); scat(l1, "/"); fmt_u(l1 + slen(l1), st_loud % 1000u);   /* (q2) writes / loud */
-        scat(l2, "U "); fmt_u(l2 + slen(l2), uac.underruns % 100000u); scat(l2, " O "); fmt_u(l2 + slen(l2), uac.overruns % 100000u);
-        scat(l2, " M "); fmt_u(l2 + slen(l2), uac.missed % 10000u); scat(l2, " Q "); fmt_u(l2 + slen(l2), uac.gaps % 10000u); scat(l2, "/"); fmt_u(l2 + slen(l2), uac.gap_max > 99999u ? 99999u : uac.gap_max);
-        scat(l2, " G "); fmt_u(l2 + slen(l2), gov_cuts % 10000u);   /* (0.15.9) voices the governor let go */
+        {   /* (0.15.9-q3, diagnostic) WHEN: T = seconds since power-on; M count @ the last miss; the last three
+             * long gaps between queued packets as seconds@ms. The owner notes T when he hears a hiss */
+            uint32_t k;
+            scat(l1, "T "); fmt_u(l1 + slen(l1), fm1_ms / 1000u);
+            scat(l1, " M "); fmt_u(l1 + slen(l1), uac.missed % 1000u); scat(l1, "@"); fmt_u(l1 + slen(l1), uac.m_at / 1000u);
+            scat(l1, " W "); fmt_u(l1 + slen(l1), st_wr % 100u); scat(l1, "/"); fmt_u(l1 + slen(l1), st_loud % 100u);
+            scat(l2, "Q"); fmt_u(l2 + slen(l2), uac.gaps % 1000u);
+            for (k = 0; k < 3u && k < uac.gaps; k++) {
+                scat(l2, " "); fmt_u(l2 + slen(l2), uac.q_at[k] / 1000u); scat(l2, "@"); fmt_u(l2 + slen(l2), (uac.q_us[k] + 500u) / 1000u);
+            }
+        }
         hero_text(l1, RW_CREAM, l2, RW_CREAM);
 #else
         hero_text(l1, RW_CREAM, l2, m_miss ? RW_RED : RW_MUTED);

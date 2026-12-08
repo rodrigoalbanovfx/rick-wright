@@ -125,7 +125,8 @@ static struct {
     uint32_t rate_sets;                          /* SET_CUR sampling frequency requests */
     uint32_t ahead;                              /* (0.15.7) the reader found itself past the writer */
     uint32_t csr_lost;                           /* (0.15.7) TXCSR1 read timed out: the endpoint left alone */
-    uint32_t gaps, gap_max, q_last;              /* (0.15.9) packets queued more than 1.5 ms after the one before; the largest gap, us */
+    uint32_t gaps, gap_max, q_last;
+    uint32_t q_at[3], q_us[3], m_at;             /* (q3, diagnostic) the last three long gaps: when (ms since power-on), how long; the last miss */              /* (0.15.9) packets queued more than 1.5 ms after the one before; the largest gap, us */
 } uac;
 #if FELUCCA_UAC_48K
 #include "uac_fir.h"
@@ -1200,8 +1201,10 @@ static void uac_service(void)
         return;
     }
     if (uac.queued) {
-        if (csr & 0x04u)
+        if (csr & 0x04u) {
             uac.missed++;                               /* UnderRun: an IN token found nothing queued */
+            uac.m_at = fm1_ms;
+        }
         uac.flowing = 1;
     }
     {   /* (0.15.9, diagnostic) how long since the last packet was queued */
@@ -1209,7 +1212,7 @@ static void uac_service(void)
         if (uac.queued && uac.flowing && uac.q_last) {
             uint32_t g = (now - uac.q_last) / FM1_TICKS_PER_US;
             if (g > uac.gap_max) uac.gap_max = g;
-            if (g > 1500u) uac.gaps++;
+            if (g > 1500u) { uac.gaps++; uac.q_at[2] = uac.q_at[1]; uac.q_us[2] = uac.q_us[1]; uac.q_at[1] = uac.q_at[0]; uac.q_us[1] = uac.q_us[0]; uac.q_at[0] = fm1_ms; uac.q_us[0] = g; }
         }
         uac.q_last = now;
     }
