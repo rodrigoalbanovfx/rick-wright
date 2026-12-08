@@ -422,6 +422,14 @@ static void app_main(void)
             else scene_show(scene_edit, EDIT_STRIPS, 5);
         }
         idle_ok = 0;
-        store_idle(engine_quiet() && !sq_run && sq_rec == RS_OFF);   /* (0.11: an armed FREE loop stands, and will want its spare) */
+#if defined(RW_USB_DIAG)
+        {   /* (0.15.9-q2, diagnostic) the flash writes let through, and those with sound still at the output */
+            int q = engine_quiet() && !sq_run && sq_rec == RS_OFF;
+            if (q && st_dirty && fm1_ms - st_t >= 1500u) { st_wr++; if (eng_still <= 86u) st_loud++; }
+            store_idle(q);
+        }
+#else
+        store_idle(engine_quiet() && !sq_run && sq_rec == RS_OFF);
+#endif   /* (0.11: an armed FREE loop stands, and will want its spare) */
     }
 }

@@ -45,6 +45,7 @@ static const char *const GRID_NAME[NGRID] = {"1/32", "1/16", "1/8", "1/4"};
 static const uint8_t GRID_TICKS[NGRID] = {TPQ / 8u, TPQ / 4u, TPQ / 2u, TPQ};
 static const uint8_t PROG_START[NTRK] = {0, 1, 36, 13};   /* SHINE ON, US & THEM, HEY YOU, 1 OF THESE */
 
+static uint32_t st_wr, st_loud;                  /* (0.15.9-q2, diagnostic) flash writes let through / with sound out */
 static uint32_t st_dirty, st_t;                 /* what waits to be written (ST_*), and since when nothing changed */
 enum { ST_SET = 1u, ST_SOUNDS = 2u, ST_PROG0 = 4u, ST_PROG1 = 8u, ST_LOOP0 = 16u, ST_LIB = 256u };
 static void store_mark(uint32_t what) { st_dirty |= what; st_t = fm1_ms; }

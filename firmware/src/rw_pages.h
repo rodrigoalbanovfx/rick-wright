@@ -620,6 +620,7 @@ static void scene_edit(void)
         scat(l1, "F "); fmt_u(l1 + slen(l1), uac.fill_lo > 9999u ? 9999u : uac.fill_lo); scat(l1, "-"); fmt_u(l1 + slen(l1), uac.fill_hi);
         scat(l1, " CPU "); fmt_u(l1 + slen(l1), mtr_peak * 100u / MT_BLOCK_US);   /* (0.15.10) the render's peak and */
         scat(l1, "% MS "); fmt_u(l1 + slen(l1), m_miss > 999u ? 999u : m_miss);   /* missed deadlines, beside the ring */
+        scat(l1, " W "); fmt_u(l1 + slen(l1), st_wr % 1000u); scat(l1, "/"); fmt_u(l1 + slen(l1), st_loud % 1000u);   /* (q2) writes / loud */
         scat(l2, "U "); fmt_u(l2 + slen(l2), uac.underruns % 100000u); scat(l2, " O "); fmt_u(l2 + slen(l2), uac.overruns % 100000u);
         scat(l2, " M "); fmt_u(l2 + slen(l2), uac.missed % 10000u); scat(l2, " Q "); fmt_u(l2 + slen(l2), uac.gaps % 10000u); scat(l2, "/"); fmt_u(l2 + slen(l2), uac.gap_max > 99999u ? 99999u : uac.gap_max);
         scat(l2, " G "); fmt_u(l2 + slen(l2), gov_cuts % 10000u);   /* (0.15.9) voices the governor let go */
