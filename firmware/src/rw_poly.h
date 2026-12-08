@@ -229,8 +229,8 @@ static const int8_t PV_PLACE[NV] = {-28, 28, -48, 48, -14, 14, -60, 60};
  * in gov_us; over GOV_HI a voice is let go quickly (~20 ms, no click): first a released one, the quietest; then the
  * oldest one a key, the pedal or HOLD keeps. Never a MONO / UNISON voice, never the last one sounding. */
 #define GOV_BLOCK_US (HALF_FRAMES * 1000000u / FS)
-#define GOV_HI (GOV_BLOCK_US * 78u / 100u)
-#define GOV_PANIC (GOV_BLOCK_US * 92u / 100u)
+#define GOV_HI (GOV_BLOCK_US * 65u / 100u)
+#define GOV_PANIC (GOV_BLOCK_US * 85u / 100u)
 static volatile uint32_t gov_us, gov_cuts;
 static uint32_t pv_shed;                        /* bit i: voice i is being let go by the governor */
 static void pv_govern(void)
