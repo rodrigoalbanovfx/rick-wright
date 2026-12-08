@@ -618,7 +618,8 @@ static void scene_edit(void)
 #if defined(RW_USB_DIAG) && FELUCCA_UAC && !defined(RW_HOST)
         l1[0] = l2[0] = 0;                      /* (diagnostic build) the USB audio stream's counters */
         scat(l1, "F "); fmt_u(l1 + slen(l1), uac.fill_lo > 9999u ? 9999u : uac.fill_lo); scat(l1, "-"); fmt_u(l1 + slen(l1), uac.fill_hi);
-        scat(l1, uac.r48 ? " 48K S" : " 44K S"); fmt_u(l1 + slen(l1), uac.starts % 1000u);
+        scat(l1, " CPU "); fmt_u(l1 + slen(l1), mtr_peak * 100u / MT_BLOCK_US);   /* (0.15.10) the render's peak and */
+        scat(l1, "% MS "); fmt_u(l1 + slen(l1), m_miss > 999u ? 999u : m_miss);   /* missed deadlines, beside the ring */
         scat(l2, "U "); fmt_u(l2 + slen(l2), uac.underruns % 100000u); scat(l2, " O "); fmt_u(l2 + slen(l2), uac.overruns % 100000u);
         scat(l2, " M "); fmt_u(l2 + slen(l2), uac.missed % 10000u); scat(l2, " T "); fmt_u(l2 + slen(l2), sie_to_total % 10000u);
         scat(l2, " A "); fmt_u(l2 + slen(l2), uac.ahead % 10000u); scat(l2, " C "); fmt_u(l2 + slen(l2), uac.csr_lost % 1000u);
