@@ -120,6 +120,8 @@ static struct {
     uint32_t adj_up, adj_down;                   /* packets one frame longer / shorter than the pattern */
     uint32_t fill_lo, fill_hi;                   /* range of fill_min since the stream started */
     uint32_t rate_sets;                          /* SET_CUR sampling frequency requests */
+    uint32_t ahead;                              /* (0.15.7) the reader found itself past the writer */
+    uint32_t csr_lost;                           /* (0.15.7) TXCSR1 read timed out: the endpoint left alone */
 } uac;
 #if FELUCCA_UAC_48K
 #include "uac_fir.h"
@@ -328,6 +330,17 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
 }
 
 /* ---------------------------------------------------------- the SIE --- */
+/* (Rick Wright 0.15.7) every timeout ever (the usb.timeouts count resets on success), and the last read's
+ * outcome: a timed-out read returns 0, which reads as "TxPktRdy clear" to the audio endpoint's service */
+#if FELUCCA_UAC
+static uint32_t sie_to_total;
+static uint8_t sie_rd_failed;
+#define SIE_TO_COUNT() (sie_to_total++)
+#define SIE_RD_FAILED(v) (sie_rd_failed = (v))
+#else                                                   /* the loader's USB stays byte for byte as proven */
+#define SIE_TO_COUNT() ((void)0)
+#define SIE_RD_FAILED(v) ((void)0)
+#endif
 static void sie_wr(uint32_t r, uint32_t v)
 {
     uint32_t n = 20000;
@@ -338,7 +351,7 @@ static void sie_wr(uint32_t r, uint32_t v)
         ;
     if (n)
         usb.timeouts = 0;                               /* consecutive failures only */
-    else if (++usb.timeouts > 50u)
+    else if (SIE_TO_COUNT(), ++usb.timeouts > 50u)
         usb.up = 0;                                     /* SIE dead (no clock?): stop polling it */
 }
 
@@ -348,8 +361,11 @@ static uint32_t sie_rd(uint32_t r)
     if (!fm1_usb_sie_on())
         return 0;
     fm1_usb_sie_rd_start(r);
+    SIE_RD_FAILED(0);
     while (!fm1_usb_sie_done())
         if (!--n) {
+            SIE_TO_COUNT();
+            SIE_RD_FAILED(1);
             if (++usb.timeouts > 50u)
                 usb.up = 0;
             return 0;
@@ -1086,14 +1102,12 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)   
         return;
     }
 #if FELUCCA_UAC_TONE
-    {   /* bench: triangles of period 100 frames instead of the music (L, R in antiphase): every
-         * recorded frame must follow the one before, so a lost or repeated frame shows exactly */
+    {   /* bench (0.15.7): the frame counter itself, so a recording tells how many frames a jump skipped:
+         * L a saw of 4096 frames (fine), R 16 steps of 4096 frames (coarse, 65536-frame lap) */
         static uint32_t ph;
-        for (i = 0; i < n; i++, ph = ph == 99u ? 0u : ph + 1u) {
-            uint32_t q = ph < 50u ? ph : 100u - ph, q2 = ph < 50u ? 50u - ph : ph - 50u;
-            ua_ring[(w + i) & (UA_N - 1u)] = (uint32_t)(uint16_t)(int16_t)((int32_t)q * 1000 - 25000) |
-                                             (uint32_t)(uint16_t)(int16_t)((int32_t)q2 * 1000 - 25000) << 16;
-        }
+        for (i = 0; i < n; i++, ph++)
+            ua_ring[(w + i) & (UA_N - 1u)] = (uint32_t)(uint16_t)(int16_t)((int32_t)((ph & 4095u) << 4) - 32768) |
+                                             (uint32_t)(uint16_t)(int16_t)((int32_t)(((ph >> 12) & 15u) << 12) - 30720) << 16;
         (void)out;
     }
 #else
@@ -1139,6 +1153,9 @@ static uint32_t uac_packet(uint32_t *d)
     r = ua_r;
     fill = ua_w - r;
     RING_PUBLISH();                                     /* the slots after the index */
+    if (fill > UA_N) {                                  /* (0.15.7) past the writer: count it (diagnostic) */
+        uac.ahead++;
+    }
     k = fill < n ? fill : n;
     for (i = 0; i < k; i++)
         d[i] = ua_ring[(r + i) & (UA_N - 1u)];
@@ -1167,6 +1184,10 @@ static void uac_service(void)
         return;
     sie_wr(S_INDEX, 4);
     csr = sie_rd(S_TXCSR1);
+    if (sie_rd_failed) {                                /* (0.15.7) 0 here is not "sent": leave ep4tx alone */
+        uac.csr_lost++;
+        return;
+    }
     if (csr & 0x01u) {                                  /* still queued */
         if (uac.wait < 255u && ++uac.wait == 40u && uac.flowing) {
             uac.flowing = 0;
